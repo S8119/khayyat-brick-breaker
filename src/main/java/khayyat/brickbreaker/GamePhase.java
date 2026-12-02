@@ -1,19 +1,14 @@
 package khayyat.brickbreaker;
 
 /**
- * Which screen the player is looking at. The ball moves only during {@link #PLAYING}.
+ * Whether the ball is moving. A training episode lasts until {@link #GAME_OVER}.
+ * {@link #PAUSED} is only for a person at the keyboard.
  */
 public enum GamePhase {
-    /** Title screen. The paddle can still be aimed. */
-    READY,
-    /** Ball rests on the paddle until the player launches it. */
-    SERVING,
     /** Ball is in motion. */
     PLAYING,
     /** Physics and the paddle are frozen. */
     PAUSED,
-    /** Every brick is gone. The score carries into the next level. */
-    LEVEL_CLEARED,
-    /** No lives left. */
+    /** No lives left. The episode is over. */
     GAME_OVER
 }
