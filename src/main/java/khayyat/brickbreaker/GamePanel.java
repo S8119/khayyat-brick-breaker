@@ -16,14 +16,13 @@ import javax.swing.KeyStroke;
 import javax.swing.Timer;
 
 /**
- * The court: draws the world and turns the keyboard and mouse into paddle movement.
+ * Human view of a {@link GameWorld}. Drawing and the frame timer live here,
+ * so training code should drive {@code GameWorld} directly and skip this class.
  */
 public final class GamePanel extends JPanel {
 
-    /** About 60 frames per second. */
+    /** About 60 frames per second. The headless game does not use this timer. */
     private static final int FRAME_DELAY_MILLIS = 16;
-    /** Pixels the paddle moves on each frame while a direction key is held. */
-    private static final int PADDLE_SPEED = 9;
 
     private static final Color BACKGROUND = new Color(15, 23, 42);
     private static final Color INK = new Color(226, 232, 240);
@@ -95,10 +94,8 @@ public final class GamePanel extends JPanel {
         drawBricks(canvas);
         drawPaddle(canvas);
         drawBall(canvas);
-        if (world.phase() != GamePhase.READY) {
-            drawStatus(canvas);
-        }
-        // Drawn last so menus and pause cover the court underneath.
+        drawStatus(canvas);
+        // Drawn last so pause and game over cover the court underneath.
         drawOverlay(canvas);
         canvas.dispose();
     }
@@ -112,9 +109,7 @@ public final class GamePanel extends JPanel {
         if (rightArrow || rightLetter) {
             direction++;
         }
-        if (direction != 0) {
-            world.movePaddleBy(direction * PADDLE_SPEED);
-        }
+        world.act(direction);
         world.step();
         repaint();
     }
@@ -205,13 +200,9 @@ public final class GamePanel extends JPanel {
     }
 
     private void handlePrimaryAction() {
-        GamePhase phase = world.phase();
-        if (phase == GamePhase.READY || phase == GamePhase.GAME_OVER) {
+        // A finished game is the only time space or a click needs to do anything.
+        if (world.phase() == GamePhase.GAME_OVER) {
             world.start();
-        } else if (phase == GamePhase.SERVING) {
-            world.launch();
-        } else if (phase == GamePhase.LEVEL_CLEARED) {
-            world.advanceLevel();
         }
     }
 
@@ -220,7 +211,7 @@ public final class GamePanel extends JPanel {
             @Override
             public void mousePressed(MouseEvent event) {
                 requestFocusInWindow();
-                // A click does the same thing as space: start, launch, or continue.
+                // A click starts a new game once the last life is gone.
                 handlePrimaryAction();
             }
 
@@ -319,43 +310,14 @@ public final class GamePanel extends JPanel {
 
     private void drawOverlay(Graphics2D graphics) {
         GamePhase phase = world.phase();
-        // Play needs no message. Every other phase says what to do next.
-        if (phase == GamePhase.PLAYING) {
-            return;
-        }
-        if (phase == GamePhase.SERVING) {
-            graphics.setFont(hintFont);
-            graphics.setColor(INK);
-            drawCentered(graphics, "Press space to launch", 390);
-            return;
-        }
-        if (phase == GamePhase.READY) {
-            drawBanner(
-                    graphics,
-                    "Brick Breaker",
-                    "Clear the wall. Don't drop the ball.",
-                    "Mouse, arrows, or A and D move the paddle",
-                    "Space launches     P pauses     R restarts",
-                    "Press space to start");
-            return;
-        }
+        // The ball is already in play. Only pause and game over need a message.
         if (phase == GamePhase.PAUSED) {
             drawBanner(
                     graphics,
                     "Paused",
                     "Score " + world.score() + "     Level " + world.level(),
                     "Press P to resume");
-            return;
-        }
-        if (phase == GamePhase.LEVEL_CLEARED) {
-            drawBanner(
-                    graphics,
-                    "Level clear",
-                    "Score " + world.score(),
-                    "Press space for level " + (world.level() + 1));
-            return;
-        }
-        if (phase == GamePhase.GAME_OVER) {
+        } else if (phase == GamePhase.GAME_OVER) {
             drawBanner(
                     graphics,
                     "Game over",

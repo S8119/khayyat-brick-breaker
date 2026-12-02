@@ -3,6 +3,7 @@ package khayyat.brickbreaker;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Random;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -11,34 +12,48 @@ import org.junit.jupiter.api.Test;
 class GameWorldTest {
 
     @Test
-    void launchSendsTheBallUpward() {
+    void gameLaunchesAsSoonAsItStarts() {
         GameWorld world = playingWorld();
 
         assertEquals(GamePhase.PLAYING, world.phase());
         assertTrue(world.ball().verticalSpeed() < 0);
+        assertTrue(world.ball().left() >= world.paddle().left() - 0.001);
+        assertTrue(world.ball().right() <= world.paddle().right() + 0.001);
     }
 
     @Test
-    void ballStaysOnThePaddleUntilLaunch() {
-        GameWorld world = new GameWorld();
-        world.start();
-        world.placePaddle(200);
-        world.step();
+    void sameSeedRepeatsTheServe() {
+        GameWorld first = new GameWorld(5);
+        GameWorld second = new GameWorld(5);
 
-        double expectedLeft = world.paddle().centerHorizontal() - world.ball().diameter() / 2.0;
-        assertEquals(expectedLeft, world.ball().left(), 0.001);
-        assertEquals(0, world.ball().verticalSpeed(), 0.001);
-        assertEquals(GamePhase.SERVING, world.phase());
+        assertEquals(first.paddle().left(), second.paddle().left());
+        assertEquals(first.ball().left(), second.ball().left(), 0.001);
+        assertEquals(first.ball().horizontalSpeed(), second.ball().horizontalSpeed(), 0.001);
     }
 
     @Test
-    void startingKeepsThePaddleWhereItIs() {
-        GameWorld world = new GameWorld();
-        world.placePaddle(180);
-        world.start();
+    void ballSpotOnThePaddleChoosesTheLaunchAngle() {
+        GameWorld left = new GameWorld(new ChosenRandom(0, 0));
+        GameWorld right = new GameWorld(new ChosenRandom(100000, 1));
 
-        assertEquals(180, world.paddle().centerHorizontal(), 0.001);
-        assertEquals(GamePhase.SERVING, world.phase());
+        assertTrue(left.ball().horizontalSpeed() < 0);
+        assertTrue(right.ball().horizontalSpeed() > 0);
+        assertTrue(left.paddle().left() < right.paddle().left());
+        assertTrue(left.ball().verticalSpeed() < 0);
+        assertTrue(right.ball().verticalSpeed() < 0);
+    }
+
+    @Test
+    void headlessPlayNeedsNoWindow() {
+        GameWorld world = playingWorld();
+        double start = world.ball().top();
+        for (int frame = 0; frame < 30; frame++) {
+            world.act(frame % 3 - 1);
+            world.step();
+        }
+
+        assertEquals(GamePhase.PLAYING, world.phase());
+        assertTrue(world.ball().top() < start);
     }
 
     @Test
@@ -87,16 +102,15 @@ class GameWorldTest {
         world.step();
 
         assertEquals(lives - 1, world.lives());
-        assertEquals(GamePhase.SERVING, world.phase());
+        assertEquals(GamePhase.PLAYING, world.phase());
+        assertEquals(1, world.level());
+        assertTrue(world.ball().verticalSpeed() < 0);
     }
 
     @Test
     void gameEndsWhenTheLastLifeIsLost() {
         GameWorld world = playingWorld();
         for (int life = 0; life < GameWorld.STARTING_LIVES; life++) {
-            if (world.phase() == GamePhase.SERVING) {
-                world.launch();
-            }
             dropTheBall(world);
             world.step();
         }
@@ -120,19 +134,7 @@ class GameWorldTest {
     }
 
     @Test
-    void clearingTheWallEndsTheLevel() {
-        GameWorld world = playingWorld();
-        for (Brick brick : world.bricks()) {
-            brick.destroy();
-        }
-
-        world.step();
-
-        assertEquals(GamePhase.LEVEL_CLEARED, world.phase());
-    }
-
-    @Test
-    void nextLevelKeepsTheScoreAndAddsOneRow() {
+    void clearingTheWallStartsTheNextLevelImmediately() {
         GameWorld world = playingWorld();
         Brick brick = world.bricks().get(0);
         // Sit inside this brick only, so a neighbor is not scored as well.
@@ -140,18 +142,19 @@ class GameWorldTest {
         world.ball().setSpeed(0, 0);
         world.step();
         assertEquals(brick.points(), world.score());
+        final int bricksThisLevel = world.bricks().size();
         for (Brick remaining : world.bricks()) {
             remaining.destroy();
         }
+
         world.step();
-        final int bricksThisLevel = world.bricks().size();
-        world.advanceLevel();
 
         assertEquals(brick.points(), world.score());
         assertEquals(2, world.level());
-        assertEquals(GamePhase.SERVING, world.phase());
+        assertEquals(GamePhase.PLAYING, world.phase());
         assertEquals(bricksThisLevel + 10, world.bricks().size());
         assertTrue(world.bricks().stream().noneMatch(Brick::isBroken));
+        assertTrue(world.ball().verticalSpeed() < 0);
     }
 
     @Test
@@ -212,15 +215,41 @@ class GameWorldTest {
         assertEquals(0, world.score());
         assertEquals(GameWorld.STARTING_LIVES, world.lives());
         assertEquals(1, world.level());
-        assertEquals(GamePhase.SERVING, world.phase());
+        assertEquals(GamePhase.PLAYING, world.phase());
+        assertTrue(world.ball().verticalSpeed() < 0);
     }
 
-    /** A world that has left the title screen and launched the ball. */
+    /** A world whose opening serve is fixed by a seed. The ball is already moving. */
     private static GameWorld playingWorld() {
-        GameWorld world = new GameWorld();
-        world.start();
-        world.launch();
-        return world;
+        return new GameWorld(1);
+    }
+
+    /**
+     * Supplies the paddle index and the ball's fraction along the paddle.
+     * {@code 0} is the left edge and {@code 1} is the right edge.
+     */
+    private static final class ChosenRandom extends Random {
+
+        private final int paddleIndex;
+        private final double ballFraction;
+
+        private ChosenRandom(int paddleIndex, double ballFraction) {
+            this.paddleIndex = paddleIndex;
+            this.ballFraction = ballFraction;
+        }
+
+        @Override
+        public int nextInt(int bound) {
+            if (paddleIndex >= bound) {
+                return bound - 1;
+            }
+            return paddleIndex;
+        }
+
+        @Override
+        public double nextDouble() {
+            return ballFraction;
+        }
     }
 
     /**
