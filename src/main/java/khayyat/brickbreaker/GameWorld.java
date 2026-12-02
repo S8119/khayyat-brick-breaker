@@ -1,0 +1,310 @@
+package khayyat.brickbreaker;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+
+/**
+ * Rules of the game: movement, bounces, score, lives, and levels.
+ * Drawing and keyboard handling live in {@link GamePanel}.
+ */
+public final class GameWorld {
+
+    public static final int STARTING_LIVES = 3;
+
+    // The first level has FIRST_ROWS rows. Each later level adds one, until
+    // the wall is MAX_ROWS tall. BRICK_TOP leaves room for the score line.
+    private static final int COLUMNS = 10;
+    private static final int FIRST_ROWS = 4;
+    private static final int MAX_ROWS = 8;
+    private static final int MARGIN = 20;
+    private static final int GAP = 4;
+    private static final int BRICK_HEIGHT = 18;
+    private static final int BRICK_TOP = 68;
+    private static final int BASE_PADDLE_WIDTH = 124;
+    private static final int PADDLE_HEIGHT = 14;
+    private static final int BALL_DIAMETER = 14;
+    // The fastest step stays thinner than the paddle and the bricks, so the
+    // ball cannot pass through them between frames.
+    private static final double BASE_SPEED = 4.0;
+    private static final double MAX_SPEED = 8.0;
+
+    private final Ball ball = new Ball(BALL_DIAMETER);
+    private final Paddle paddle = new Paddle(BASE_PADDLE_WIDTH, PADDLE_HEIGHT);
+    private final List<Brick> bricks = new ArrayList<>();
+    private final Random random = new Random();
+
+    private GamePhase phase = GamePhase.READY;
+    private int score;
+    private int lives = STARTING_LIVES;
+    private int level = 1;
+
+    public GameWorld() {
+        buildBricks();
+        paddle.centerOn(Board.WIDTH / 2);
+        stickBallToPaddle();
+    }
+
+    /** Starts a new game at level 1 and leaves the ball on the paddle. */
+    public void start() {
+        score = 0;
+        lives = STARTING_LIVES;
+        level = 1;
+        serveLevel();
+    }
+
+    /** Sends the ball off the paddle. Does nothing unless a serve is waiting. */
+    public void launch() {
+        if (phase != GamePhase.SERVING) {
+            return;
+        }
+        double speed = speedForLevel();
+        // 25 to 45 degrees, left or right. Straight up is dull, and a flatter
+        // angle skims along the brick wall.
+        double tilt = 25 + random.nextDouble() * 20;
+        if (random.nextBoolean()) {
+            tilt = -tilt;
+        }
+        double angle = Math.toRadians(tilt);
+        ball.setSpeed(speed * Math.sin(angle), -speed * Math.cos(angle));
+        phase = GamePhase.PLAYING;
+    }
+
+    public void advanceLevel() {
+        if (phase != GamePhase.LEVEL_CLEARED) {
+            return;
+        }
+        level++;
+        serveLevel();
+    }
+
+    public void togglePause() {
+        if (phase == GamePhase.PLAYING) {
+            phase = GamePhase.PAUSED;
+        } else if (phase == GamePhase.PAUSED) {
+            phase = GamePhase.PLAYING;
+        }
+    }
+
+    public void movePaddleBy(int amount) {
+        if (!acceptsInput()) {
+            return;
+        }
+        paddle.moveBy(amount);
+        stickBallIfResting();
+    }
+
+    public void placePaddle(int center) {
+        if (!acceptsInput()) {
+            return;
+        }
+        paddle.centerOn(center);
+        stickBallIfResting();
+    }
+
+    /**
+     * Moves the ball one frame. While the player is aiming, the ball stays
+     * glued to the paddle instead.
+     */
+    public void step() {
+        if (phase == GamePhase.READY || phase == GamePhase.SERVING) {
+            stickBallToPaddle();
+            return;
+        }
+        if (phase != GamePhase.PLAYING) {
+            return;
+        }
+        ball.move();
+        bounceOffWalls();
+        // A ball that has already fallen should not bounce off the paddle.
+        if (ball.bottom() >= Board.HEIGHT) {
+            loseLife();
+            return;
+        }
+        bounceOffPaddle();
+        breakBricks();
+        if (wallCleared()) {
+            phase = GamePhase.LEVEL_CLEARED;
+        }
+    }
+
+    public Ball ball() {
+        return ball;
+    }
+
+    public Paddle paddle() {
+        return paddle;
+    }
+
+    public List<Brick> bricks() {
+        return bricks;
+    }
+
+    public int score() {
+        return score;
+    }
+
+    public int lives() {
+        return lives;
+    }
+
+    public int level() {
+        return level;
+    }
+
+    public GamePhase phase() {
+        return phase;
+    }
+
+    /** Resizes the paddle for this level, rebuilds the wall, and waits to serve. */
+    private void serveLevel() {
+        paddle.resize(paddleWidthForLevel());
+        buildBricks();
+        stickBallToPaddle();
+        phase = GamePhase.SERVING;
+    }
+
+    private void buildBricks() {
+        bricks.clear();
+        int rows = Math.min(MAX_ROWS, FIRST_ROWS + level - 1);
+        int brickWidth = (Board.WIDTH - MARGIN * 2 - GAP * (COLUMNS - 1)) / COLUMNS;
+        for (int row = 0; row < rows; row++) {
+            // The top row is worth the most. Each row below is worth 10 less.
+            int points = (rows - row) * 10;
+            for (int column = 0; column < COLUMNS; column++) {
+                int left = MARGIN + column * (brickWidth + GAP);
+                int top = BRICK_TOP + row * (BRICK_HEIGHT + GAP);
+                bricks.add(new Brick(left, top, brickWidth, BRICK_HEIGHT, points, row));
+            }
+        }
+    }
+
+    private void stickBallIfResting() {
+        if (phase == GamePhase.READY || phase == GamePhase.SERVING) {
+            stickBallToPaddle();
+        }
+    }
+
+    /** Centers the ball on the paddle and stops it until the next launch. */
+    private void stickBallToPaddle() {
+        double left = paddle.centerHorizontal() - ball.diameter() / 2.0;
+        ball.placeAt(left, paddle.top() - ball.diameter());
+        ball.setSpeed(0, 0);
+    }
+
+    private void loseLife() {
+        lives--;
+        // A life remains, so put the ball back on the paddle for another serve.
+        if (lives > 0) {
+            stickBallToPaddle();
+            phase = GamePhase.SERVING;
+            return;
+        }
+        phase = GamePhase.GAME_OVER;
+    }
+
+    private void bounceOffWalls() {
+        // Only reverse while the ball is still heading into the wall. Sitting
+        // on the edge and moving away must not flip the speed again.
+        if (ball.left() <= 0 && ball.horizontalSpeed() < 0) {
+            ball.placeAt(0, ball.top());
+            ball.reverseHorizontal();
+        } else if (ball.right() >= Board.WIDTH && ball.horizontalSpeed() > 0) {
+            ball.placeAt(Board.WIDTH - ball.diameter(), ball.top());
+            ball.reverseHorizontal();
+        }
+        if (ball.top() <= 0 && ball.verticalSpeed() < 0) {
+            ball.placeAt(ball.left(), 0);
+            ball.reverseVertical();
+        }
+    }
+
+    private void bounceOffPaddle() {
+        // A ball already traveling up would stick and bounce on every frame.
+        if (ball.verticalSpeed() <= 0) {
+            return;
+        }
+        if (!ball.bounds().intersects(paddle.bounds())) {
+            return;
+        }
+        double half = paddle.width() / 2.0;
+        double offset = (ball.centerHorizontal() - paddle.centerHorizontal()) / half;
+        if (offset < -1) {
+            offset = -1;
+        } else if (offset > 1) {
+            offset = 1;
+        }
+        // A center hit goes straight up. An edge hit aims outward, up to 55 degrees.
+        double speed = Math.hypot(ball.horizontalSpeed(), ball.verticalSpeed());
+        double angle = offset * Math.toRadians(55);
+        ball.setSpeed(speed * Math.sin(angle), -speed * Math.cos(angle));
+        // Lift the ball clear of the paddle so the next frame does not hit again.
+        ball.placeAt(ball.left(), paddle.top() - ball.diameter());
+    }
+
+    private void breakBricks() {
+        // Several bricks can overlap the ball in one frame. Reverse each axis
+        // at most once, or two hits on the same axis would cancel out.
+        boolean reverseHorizontal = false;
+        boolean reverseVertical = false;
+        for (Brick brick : bricks) {
+            if (brick.isBroken() || !ball.bounds().intersects(brick.bounds())) {
+                continue;
+            }
+            brick.destroy();
+            score += brick.points();
+            if (struckOnTheSide(brick)) {
+                reverseHorizontal = true;
+            } else {
+                reverseVertical = true;
+            }
+        }
+        if (reverseHorizontal) {
+            ball.reverseHorizontal();
+        }
+        if (reverseVertical) {
+            ball.reverseVertical();
+        }
+    }
+
+    /**
+     * The shallower overlap is the face the ball crossed. A side hit bounces
+     * horizontally, and a top or bottom hit bounces vertically.
+     */
+    private boolean struckOnTheSide(Brick brick) {
+        double horizontalOverlap = (ball.diameter() + brick.width()) / 2.0
+                - Math.abs(ball.centerHorizontal() - brick.centerHorizontal());
+        double verticalOverlap = (ball.diameter() + brick.height()) / 2.0
+                - Math.abs(ball.centerVertical() - brick.centerVertical());
+        return horizontalOverlap < verticalOverlap;
+    }
+
+    private boolean wallCleared() {
+        for (Brick brick : bricks) {
+            if (!brick.isBroken()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Pause, a cleared level, and game over ignore the paddle. Otherwise the
+     * player could slide it under a frozen ball.
+     */
+    private boolean acceptsInput() {
+        return phase == GamePhase.READY
+                || phase == GamePhase.SERVING
+                || phase == GamePhase.PLAYING;
+    }
+
+    /** Eight pixels narrower each level, but never thinner than 76. */
+    private int paddleWidthForLevel() {
+        return Math.max(76, BASE_PADDLE_WIDTH - (level - 1) * 8);
+    }
+
+    /** Half a pixel faster each level, capped so the ball cannot tunnel. */
+    private double speedForLevel() {
+        return Math.min(MAX_SPEED, BASE_SPEED + (level - 1) * 0.5);
+    }
+}
