@@ -130,6 +130,7 @@ class GameWorldTest {
         world.step();
 
         assertTrue(brick.isBroken());
+        assertEquals(1, world.bricksBroken());
         assertEquals(brick.points(), world.score());
     }
 
@@ -180,6 +181,7 @@ class GameWorldTest {
 
         assertTrue(world.ball().horizontalSpeed() > 0);
         assertTrue(world.ball().verticalSpeed() < 0);
+        assertEquals(1, world.paddleHits());
     }
 
     @Test

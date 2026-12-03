@@ -27,10 +27,12 @@ public final class GameWorld {
     private static final int BASE_PADDLE_WIDTH = 124;
     private static final int PADDLE_HEIGHT = 14;
     private static final int BALL_DIAMETER = 14;
-    // The fastest step stays thinner than the paddle and the bricks, so the
-    // ball cannot pass through them between frames.
     private static final double BASE_SPEED = 4.0;
-    private static final double MAX_SPEED = 8.0;
+    /**
+     * Top speed of the ball. A frame never jumps through the paddle or a brick,
+     * and training divides vx and vy by this.
+     */
+    public static final double MAX_BALL_SPEED = 8.0;
 
     private final Ball ball = new Ball(BALL_DIAMETER);
     private final Paddle paddle = new Paddle(BASE_PADDLE_WIDTH, PADDLE_HEIGHT);
@@ -41,6 +43,8 @@ public final class GameWorld {
     private int score;
     private int lives = STARTING_LIVES;
     private int level = 1;
+    private int bricksBroken;
+    private int paddleHits;
 
     /** A new game with an unpredictable serve. The ball is already moving. */
     public GameWorld() {
@@ -69,6 +73,8 @@ public final class GameWorld {
         score = 0;
         lives = STARTING_LIVES;
         level = 1;
+        bricksBroken = 0;
+        paddleHits = 0;
         beginLevel();
     }
 
@@ -143,6 +149,16 @@ public final class GameWorld {
 
     public int score() {
         return score;
+    }
+
+    /** Bricks destroyed since {@link #start()}, including later levels. */
+    public int bricksBroken() {
+        return bricksBroken;
+    }
+
+    /** Paddle bounces since {@link #start()}. */
+    public int paddleHits() {
+        return paddleHits;
     }
 
     public int lives() {
@@ -248,6 +264,7 @@ public final class GameWorld {
         double speed = Math.hypot(ball.horizontalSpeed(), ball.verticalSpeed());
         double angle = offset * Math.toRadians(55);
         ball.setSpeed(speed * Math.sin(angle), -speed * Math.cos(angle));
+        paddleHits++;
         // Lift the ball clear of the paddle so the next frame does not hit again.
         ball.placeAt(ball.left(), paddle.top() - ball.diameter());
     }
@@ -262,6 +279,7 @@ public final class GameWorld {
                 continue;
             }
             brick.destroy();
+            bricksBroken++;
             score += brick.points();
             if (struckOnTheSide(brick)) {
                 reverseHorizontal = true;
@@ -310,6 +328,6 @@ public final class GameWorld {
 
     /** Half a pixel faster each level, capped so the ball cannot tunnel. */
     private double speedForLevel() {
-        return Math.min(MAX_SPEED, BASE_SPEED + (level - 1) * 0.5);
+        return Math.min(MAX_BALL_SPEED, BASE_SPEED + (level - 1) * 0.5);
     }
 }
