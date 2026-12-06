@@ -14,10 +14,14 @@ import javax.swing.AbstractAction;
 import javax.swing.JPanel;
 import javax.swing.KeyStroke;
 import javax.swing.Timer;
+import org.neuroph.core.NeuralNetwork;
 
 /**
- * Human view of a {@link GameWorld}. Drawing and the frame timer live here,
- * so training code should drive {@code GameWorld} directly and skip this class.
+ * The window's view of one game. The trained player moves the paddle until
+ * a person clicks or presses an arrow, A, or D. Moving the mouse does not
+ * take the paddle. After a click or a move key, the person has the paddle
+ * for the rest of this game. Starting a new game hands it back.
+ * Training itself does not use this class. It drives {@link GameWorld} directly.
  */
 public final class GamePanel extends JPanel {
 
@@ -48,6 +52,9 @@ public final class GamePanel extends JPanel {
     };
 
     private final GameWorld world = new GameWorld();
+    private final PlayScorer scorer = new PlayScorer();
+    /** Null when no trained player has been saved yet. Then only a person plays. */
+    private final NeuralNetwork<?> computer = TrainedPlayer.loadOrNull();
     private final Timer timer;
     private final Font statusFont = new Font(Font.SANS_SERIF, Font.BOLD, 16);
     private final Font titleFont = new Font(Font.SANS_SERIF, Font.BOLD, 48);
@@ -63,6 +70,11 @@ public final class GamePanel extends JPanel {
     private boolean spaceHeld;
     private boolean pauseHeld;
     private boolean restartHeld;
+    /**
+     * False while the trained player is moving the paddle. Becomes true when
+     * a person clicks or presses an arrow, A, or D.
+     */
+    private boolean humanPlaying;
 
     public GamePanel() {
         setPreferredSize(new Dimension(Board.WIDTH, Board.HEIGHT));
@@ -101,7 +113,23 @@ public final class GamePanel extends JPanel {
     }
 
     private void tick() {
-        // Opposite keys cancel, so holding both leaves the paddle where it is.
+        if (computerPlays()) {
+            // Same look-and-decide step the trainer used while scoring.
+            world.act(scorer.decide(computer, world));
+        } else {
+            // Opposite keys cancel, so holding both leaves the paddle where it is.
+            world.act(heldDirection());
+        }
+        world.step();
+        repaint();
+    }
+
+    /** The trained player moves the paddle only until a person takes over. */
+    private boolean computerPlays() {
+        return computer != null && !humanPlaying && world.phase() == GamePhase.PLAYING;
+    }
+
+    private int heldDirection() {
         int direction = 0;
         if (leftArrow || leftLetter) {
             direction--;
@@ -109,9 +137,7 @@ public final class GamePanel extends JPanel {
         if (rightArrow || rightLetter) {
             direction++;
         }
-        world.act(direction);
-        world.step();
-        repaint();
+        return direction;
     }
 
     /** Arrows and A or D are holds. Space, P, and R fire once per press. */
@@ -152,6 +178,10 @@ public final class GamePanel extends JPanel {
     }
 
     private void setHeld(boolean left, boolean arrow, boolean held) {
+        // Pressing a move key is the person taking the paddle.
+        if (held) {
+            humanPlaying = true;
+        }
         if (left && arrow) {
             leftArrow = held;
         } else if (left) {
@@ -168,7 +198,11 @@ public final class GamePanel extends JPanel {
             return;
         }
         spaceHeld = true;
-        handlePrimaryAction();
+        // Space only starts a new game after the last life. It does not take the paddle.
+        if (world.phase() == GamePhase.GAME_OVER) {
+            humanPlaying = false;
+            world.start();
+        }
     }
 
     private void releaseSpace() {
@@ -192,6 +226,8 @@ public final class GamePanel extends JPanel {
             return;
         }
         restartHeld = true;
+        // A new game gives the paddle back to the trained player.
+        humanPlaying = false;
         world.start();
     }
 
@@ -200,10 +236,14 @@ public final class GamePanel extends JPanel {
     }
 
     private void handlePrimaryAction() {
-        // A finished game is the only time space or a click needs to do anything.
+        // A click after the last life starts over with the trained player.
         if (world.phase() == GamePhase.GAME_OVER) {
+            humanPlaying = false;
             world.start();
+            return;
         }
+        // A click during play is the person taking the paddle.
+        humanPlaying = true;
     }
 
     private void listenToPointer() {
@@ -230,6 +270,11 @@ public final class GamePanel extends JPanel {
     }
 
     private void followPointer(MouseEvent event) {
+        // The mouse never takes the paddle from the trained player.
+        // It only steers after a click or a move key has already done that.
+        if (!humanPlaying) {
+            return;
+        }
         // A held key wins over the mouse so the two controls do not fight.
         if (leftArrow || rightArrow || leftLetter || rightLetter) {
             return;
@@ -296,6 +341,10 @@ public final class GamePanel extends JPanel {
         graphics.drawString("Score  " + world.score(), 20, 34);
         drawCentered(graphics, "Level  " + world.level(), 34);
         drawLives(graphics);
+        if (computerPlays()) {
+            graphics.setFont(hintFont);
+            drawCentered(graphics, "Computer playing. Click or press an arrow to play.", Board.HEIGHT - 16);
+        }
     }
 
     /** One dot per remaining life, packed against the right edge. */

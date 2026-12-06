@@ -55,9 +55,18 @@ class PlayScorerTest {
     }
 
     @Test
+    void decideReturnsLeftRightOrStay() {
+        NeuralNetwork<?> network = new MultiLayerPerceptron(
+                TransferFunctionType.TANH, PlayScorer.INPUTS, 8, 3);
+        int move = new PlayScorer().decide(network, new GameWorld(1));
+
+        assertTrue(move >= -1 && move <= 1);
+    }
+
+    @Test
     void oneGameFinishesWithSomeScore() {
         NeuralNetwork<?> network = new MultiLayerPerceptron(
-                TransferFunctionType.TANH, 6, 8, 3);
+                TransferFunctionType.TANH, PlayScorer.INPUTS, 8, 3);
         double fitness = new PlayScorer().play(network, 1);
 
         assertTrue(fitness >= 0);

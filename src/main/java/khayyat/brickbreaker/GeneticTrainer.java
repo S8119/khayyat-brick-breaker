@@ -1,5 +1,6 @@
 package khayyat.brickbreaker;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -10,9 +11,15 @@ import org.neuroph.util.TransferFunctionType;
 
 /**
  * Evolves Neuroph networks with a genetic algorithm.
- * A generation is one round of scoring every network, keeping the best, and
- * building the next round from them. The best network stays in memory.
- * Saving it for the window comes later.
+ * Each network plays one game. The score is bricks broken times 100, plus
+ * paddle hits times 10. Nothing else is added. A higher score is a better
+ * player. Every network plays the same serve, so the scores can be compared.
+ * The best few are copied unchanged into the next round, which keeps the
+ * best score from falling. Everyone else is made in the usual three steps.
+ * Two players are picked, and a higher score is more likely to be picked.
+ * Their lists of numbers are cut once, between neurons, and the halves are
+ * joined. Then a few of those numbers are changed a little.
+ * The best network of the last round is written out for the window.
  */
 public final class GeneticTrainer {
 
@@ -20,34 +27,26 @@ public final class GeneticTrainer {
     static final int GENERATIONS = 30;
     /** How many networks compete in each round. */
     static final int POPULATION = 1000;
-    /** Ball x, ball y, paddle x, paddle y, vx, vy. */
-    private static final int INPUTS = 6;
     /** Neurons between the inputs and the three move outputs. */
-    private static final int HIDDEN = 8;
+    static final int HIDDEN = 8;
     /** Left, right, and stay. */
-    private static final int OUTPUTS = 3;
+    static final int OUTPUTS = 3;
+    /** The best 1/50 of a round are copied unchanged. */
+    private static final int ELITE_PART = 50;
     /**
-     * Each new network is copied from networks that already played. To choose
-     * one to copy, draw this many at random and keep the highest score among
-     * them. Five means a strong network is chosen more often than a weak one,
-     * and the single best network is not copied every time.
+     * How many players are looked at each time one is picked. The one with
+     * the highest score is kept. This is done twice, once for each half.
      */
     private static final int TOURNAMENT = 5;
-    /**
-     * Each number in a new network is copied from one of the two networks
-     * chosen above. This is the chance that number is then changed a little,
-     * so the copy can contain a value neither of those two already had.
-     * 0.15 means about 15 of every 100 numbers are changed.
-     */
-    private static final double MUTATION_CHANCE = 0.15;
-    /** How far a nudged weight moves. */
-    private static final double MUTATION_SCALE = 0.4;
-    /** Weights are kept inside this range so they do not grow without limit. */
-    private static final double WEIGHT_LIMIT = 5;
-    /**
-     * Every network in a generation plays this same opening. A higher score
-     * then means a better player, not a luckier serve.
-     */
+    /** How often the two lists are cut and joined, rather than copied whole. */
+    private static final double CROSSOVER_CHANCE = 0.7;
+    /** About one number in ten is moved after the lists are joined. */
+    private static final double MUTATION_CHANCE = 0.1;
+    /** How far a moved number usually goes. */
+    private static final double MUTATION_SIZE = 0.3;
+    /** Highest absolute value a number may have, so the numbers cannot grow without limit. */
+    private static final double WEIGHT_LIMIT = 12;
+    /** Every network plays this serve, every round. */
     private static final long GAME_SEED = 1;
 
     private final PlayScorer scorer = new PlayScorer();
@@ -55,30 +54,44 @@ public final class GeneticTrainer {
 
     public static void main(String[] args) {
         GeneticTrainer trainer = new GeneticTrainer();
-        trainer.evolve(GENERATIONS, POPULATION, GAME_SEED);
+        NeuralNetwork<?> best = trainer.evolve(GENERATIONS, POPULATION, GAME_SEED);
+        saveForWindow(best);
+    }
+
+    /** Writes the leader where the window can load it. */
+    private static void saveForWindow(NeuralNetwork<?> best) {
+        File folder = new File("src/main/resources");
+        if (!folder.isDirectory() && !folder.mkdirs()) {
+            throw new IllegalStateException("Could not create " + folder.getPath());
+        }
+        File file = new File(folder, TrainedPlayer.FILE_NAME);
+        TrainedPlayer.save(best, file);
+        System.out.println("Saved the best player to " + file.getPath());
     }
 
     /**
-     * Scores the population, prints the best and the average, then breeds the
-     * next generation. Returns the network with the highest score in the last
-     * generation. Tests call this with a small population.
+     * Plays one game with every network, on the same serve every round.
+     * Prints the highest score and the average, then builds the next round.
+     * The first network after sorting is the best: the sort puts the highest
+     * score first, and a tie keeps the network that was already ahead.
+     * The best score does not fall, because that network is copied unchanged
+     * and plays the same serve again. Returns the leader of the last round.
+     * Tests call this with a small population.
      */
     NeuralNetwork<?> evolve(int generations, int population, long gameSeed) {
         List<Candidate> current = newPopulation(population);
         Candidate best = current.get(0);
         for (int generation = 1; generation <= generations; generation++) {
-            // Play one game with each network and store that score.
             for (Candidate candidate : current) {
                 candidate.fitness = scorer.play(candidate.network, gameSeed);
             }
-            // Highest score first, so the parent picker prefers stronger players.
             current.sort(Comparator.comparingDouble(Candidate::getFitness).reversed());
             best = current.get(0);
-            System.out.println(
-                    "Generation " + generation
-                            + " best " + best.fitness
-                            + " average " + average(current));
-            // The last generation has nothing to breed.
+            System.out.printf(
+                    "Generation %d best %.0f average %.0f%n",
+                    generation,
+                    best.fitness,
+                    average(current));
             if (generation < generations) {
                 current = breedNext(current);
             }
@@ -86,7 +99,10 @@ public final class GeneticTrainer {
         return best.network;
     }
 
-    /** Builds the starting networks. Neuroph fills their weights at random. */
+    /**
+     * Builds the starting networks. Every number starts random, so the first
+     * round's best score comes from luck, not from a player we built by hand.
+     */
     private List<Candidate> newPopulation(int population) {
         List<Candidate> candidates = new ArrayList<>();
         for (int index = 0; index < population; index++) {
@@ -97,22 +113,24 @@ public final class GeneticTrainer {
         return candidates;
     }
 
-    private static NeuralNetwork<?> newNetwork() {
-        return new MultiLayerPerceptron(TransferFunctionType.TANH, INPUTS, HIDDEN, OUTPUTS);
+    private NeuralNetwork<?> newNetwork() {
+        NeuralNetwork<?> network = new MultiLayerPerceptron(
+                TransferFunctionType.TANH, PlayScorer.INPUTS, HIDDEN, OUTPUTS);
+        network.randomizeWeights(random);
+        return network;
     }
 
     /**
-     * Keeps the top networks unchanged and replaces the rest. Each replacement
-     * is copied from two networks that already played, then some of its
-     * numbers are changed. Those number lists are copied first, so a later
-     * replacement does not overwrite a list that has not been read yet.
+     * Copies the leaders unchanged. Every later slot is filled by picking
+     * two players, joining their numbers at one cut, and moving a few
+     * numbers. The lists are copied first, so a later slot cannot overwrite
+     * one that has not been read yet.
      */
     private List<Candidate> breedNext(List<Candidate> ranked) {
-        // About the best 2 percent go through untouched.
-        int eliteCount = Math.max(1, ranked.size() / 50);
-        List<double[]> parents = new ArrayList<>();
+        int eliteCount = Math.max(1, ranked.size() / ELITE_PART);
+        List<double[]> genes = new ArrayList<>();
         for (Candidate candidate : ranked) {
-            parents.add(candidate.weights.clone());
+            genes.add(candidate.weights.clone());
         }
         List<Candidate> next = new ArrayList<>();
         for (int index = 0; index < eliteCount; index++) {
@@ -120,9 +138,17 @@ public final class GeneticTrainer {
         }
         List<Candidate> reusable = new ArrayList<>(ranked.subList(eliteCount, ranked.size()));
         for (Candidate slot : reusable) {
-            double[] first = parents.get(tournamentIndex(ranked));
-            double[] second = parents.get(tournamentIndex(ranked));
-            double[] child = breed(first, second);
+            int first = tournament(ranked.size());
+            int second = tournament(ranked.size());
+            double[] child;
+            if (random.nextDouble() < CROSSOVER_CHANCE) {
+                child = cross(genes.get(first), genes.get(second));
+            } else if (first <= second) {
+                child = genes.get(first).clone();
+            } else {
+                child = genes.get(second).clone();
+            }
+            mutate(child);
             slot.network.setWeights(child);
             slot.weights = child;
             next.add(slot);
@@ -131,40 +157,67 @@ public final class GeneticTrainer {
     }
 
     /**
-     * Draws {@link #TOURNAMENT} networks at random and returns the index of
-     * the one with the highest score. That network is the one we copy from.
+     * Looks at {@link #TOURNAMENT} players and returns the one with the
+     * higher score. The list is best-first, so a smaller index is better.
      */
-    private int tournamentIndex(List<Candidate> ranked) {
-        int best = random.nextInt(ranked.size());
-        for (int pick = 1; pick < TOURNAMENT; pick++) {
-            int other = random.nextInt(ranked.size());
-            if (ranked.get(other).getFitness() > ranked.get(best).getFitness()) {
-                best = other;
+    private int tournament(int population) {
+        int chosen = random.nextInt(population);
+        for (int draw = 1; draw < TOURNAMENT; draw++) {
+            int other = random.nextInt(population);
+            if (other < chosen) {
+                chosen = other;
             }
         }
-        return best;
+        return chosen;
     }
 
     /**
-     * Builds the number list for one new network. Each number is taken from
-     * one of the two chosen networks, then sometimes changed by a small
-     * random amount. See {@link #MUTATION_CHANCE}.
+     * Joins two players at one cut. The cut falls between neurons, so the
+     * numbers that feed one neuron stay together. The child keeps the first
+     * player's numbers up to the cut, and the second player's numbers after it.
      */
-    private double[] breed(double[] first, double[] second) {
-        double[] child = new double[first.length];
-        for (int index = 0; index < child.length; index++) {
-            double weight = random.nextBoolean() ? first[index] : second[index];
-            if (random.nextDouble() < MUTATION_CHANCE) {
-                weight += random.nextGaussian() * MUTATION_SCALE;
-            }
-            if (weight > WEIGHT_LIMIT) {
-                weight = WEIGHT_LIMIT;
-            } else if (weight < -WEIGHT_LIMIT) {
-                weight = -WEIGHT_LIMIT;
-            }
-            child[index] = weight;
-        }
+    private double[] cross(double[] first, double[] second) {
+        double[] child = first.clone();
+        int cut = cutAfterNeuron();
+        System.arraycopy(second, cut, child, cut, child.length - cut);
         return child;
+    }
+
+    /**
+     * An index just after a whole neuron. Hidden neurons come first, then
+     * the three move outputs. The cut is never at the very start or the end,
+     * so both players contribute some numbers.
+     */
+    private int cutAfterNeuron() {
+        int neurons = HIDDEN + OUTPUTS;
+        int which = 1 + random.nextInt(neurons - 1);
+        int perHidden = PlayScorer.INPUTS + 1;
+        if (which <= HIDDEN) {
+            return which * perHidden;
+        }
+        int hiddenWeights = HIDDEN * perHidden;
+        int perOutput = HIDDEN + 1;
+        return hiddenWeights + (which - HIDDEN) * perOutput;
+    }
+
+    /** Moves about one number in ten by a small random amount. */
+    private void mutate(double[] weights) {
+        for (int index = 0; index < weights.length; index++) {
+            if (random.nextDouble() >= MUTATION_CHANCE) {
+                continue;
+            }
+            weights[index] = clamp(weights[index] + random.nextGaussian() * MUTATION_SIZE);
+        }
+    }
+
+    private static double clamp(double weight) {
+        if (weight > WEIGHT_LIMIT) {
+            return WEIGHT_LIMIT;
+        }
+        if (weight < -WEIGHT_LIMIT) {
+            return -WEIGHT_LIMIT;
+        }
+        return weight;
     }
 
     private static double average(List<Candidate> candidates) {
