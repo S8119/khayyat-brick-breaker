@@ -12,9 +12,9 @@ import org.neuroph.util.TransferFunctionType;
 /**
  * Evolves Neuroph networks with a genetic algorithm.
  * Each network plays one game. The score is bricks broken times 100, plus
- * paddle hits times 10. Nothing else is added. A higher score is a better
- * player. Every network plays the same serve, so a higher score is a better
- * player and not a luckier opening.
+ * paddle hits times 10, plus 500 each time it breaks the brick it was told
+ * to hit. A higher score is a better player. Every network plays the same
+ * serve, so a higher score is a better player on that opening.
  * The best few are copied unchanged, so the best score cannot fall. The
  * others are built from several strong players, not from the single winner
  * alone. A small change to only that winner usually makes it miss the ball,

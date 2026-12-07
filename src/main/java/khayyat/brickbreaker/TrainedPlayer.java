@@ -43,19 +43,23 @@ public final class TrainedPlayer {
     }
 
     /**
-     * The saved player, or null when training has not written one yet
-     * or the file does not match this network's size.
+     * The saved player, or null when neither copy can be read.
+     * The classpath copy is read first. A build puts that copy there.
+     * The file under src/main/resources is read next, when the classpath
+     * copy is missing or was saved for a different number of inputs.
      */
     static NeuralNetwork<?> loadOrNull() {
-        // The classpath copy is there after a build. The source file is the
-        // fallback when the window is launched before that copy is refreshed.
+        NeuralNetwork<?> saved = null;
         InputStream in = TrainedPlayer.class.getResourceAsStream("/" + FILE_NAME);
         if (in != null) {
             try {
-                return load(in);
+                saved = load(in);
             } catch (IOException exception) {
-                return null;
+                saved = null;
             }
+        }
+        if (saved != null) {
+            return saved;
         }
         File file = new File("src/main/resources", FILE_NAME);
         if (!file.isFile()) {
