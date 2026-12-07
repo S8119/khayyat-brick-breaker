@@ -41,16 +41,34 @@ class PlayScorerTest {
     }
 
     @Test
-    void brickResetsTheEmptyPaddleStreak() {
+    void brickHitSetsTheEmptyCountToZero() {
         PlayScorer.Rally rally = new PlayScorer.Rally();
-        rally.record(1, 0);
-        rally.record(0, 1);
+        // This hit broke a brick, so the count is 0.
+        rally.record(1, 1);
+        // The next four hits break no brick: the count is 1, then 2, 3, and 4.
         for (int hit = 0; hit < 4; hit++) {
             rally.record(0, 1);
             assertFalse(rally.isOver());
         }
-
+        // The fifth empty hit ends the rally.
         rally.record(0, 1);
+
+        assertTrue(rally.isOver());
+    }
+
+    @Test
+    void anotherBrickHitClearsTheCountAgain() {
+        PlayScorer.Rally rally = new PlayScorer.Rally();
+        rally.record(0, 1);
+        rally.record(0, 1);
+        // This hit broke a brick, so the count goes back to 0.
+        rally.record(1, 1);
+        for (int hit = 0; hit < 4; hit++) {
+            rally.record(0, 1);
+            assertFalse(rally.isOver());
+        }
+        rally.record(0, 1);
+
         assertTrue(rally.isOver());
     }
 

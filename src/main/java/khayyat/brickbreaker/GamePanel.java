@@ -198,10 +198,9 @@ public final class GamePanel extends JPanel {
             return;
         }
         spaceHeld = true;
-        // Space only starts a new game after the last life. It does not take the paddle.
+        // Space during play does nothing. After the last life it starts a new game.
         if (world.phase() == GamePhase.GAME_OVER) {
-            humanPlaying = false;
-            world.start();
+            startWithComputer();
         }
     }
 
@@ -226,7 +225,15 @@ public final class GamePanel extends JPanel {
             return;
         }
         restartHeld = true;
-        // A new game gives the paddle back to the trained player.
+        startWithComputer();
+    }
+
+    /**
+     * R, space after the last life, and a click after the last life all do
+     * this. A new game always starts with the trained player. A click or an
+     * arrow during play is what gives the paddle to the person.
+     */
+    private void startWithComputer() {
         humanPlaying = false;
         world.start();
     }
@@ -236,10 +243,8 @@ public final class GamePanel extends JPanel {
     }
 
     private void handlePrimaryAction() {
-        // A click after the last life starts over with the trained player.
         if (world.phase() == GamePhase.GAME_OVER) {
-            humanPlaying = false;
-            world.start();
+            startWithComputer();
             return;
         }
         // A click during play is the person taking the paddle.
@@ -359,7 +364,6 @@ public final class GamePanel extends JPanel {
 
     private void drawOverlay(Graphics2D graphics) {
         GamePhase phase = world.phase();
-        // The ball is already in play. Only pause and game over need a message.
         if (phase == GamePhase.PAUSED) {
             drawBanner(
                     graphics,

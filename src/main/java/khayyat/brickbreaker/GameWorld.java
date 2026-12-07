@@ -29,8 +29,9 @@ public final class GameWorld {
     private static final int BALL_DIAMETER = 14;
     private static final double BASE_SPEED = 4.0;
     /**
-     * Top speed of the ball. A frame never jumps through the paddle or a brick,
-     * and training divides vx and vy by this.
+     * Fastest the ball can move, in pixels per frame. The paddle is 14 pixels
+     * tall and a brick is 18, so one frame cannot jump over them. The network
+     * is shown vx and vy divided by this, so full speed comes out as 1 or -1.
      */
     public static final double MAX_BALL_SPEED = 8.0;
 

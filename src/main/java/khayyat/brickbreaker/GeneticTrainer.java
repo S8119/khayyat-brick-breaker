@@ -13,13 +13,17 @@ import org.neuroph.util.TransferFunctionType;
  * Evolves Neuroph networks with a genetic algorithm.
  * Each network plays one game. The score is bricks broken times 100, plus
  * paddle hits times 10. Nothing else is added. A higher score is a better
- * player. Every network plays the same serve, so the scores can be compared.
- * The best few are copied unchanged into the next round, which keeps the
- * best score from falling. Everyone else is made in the usual three steps.
- * Two players are picked, and a higher score is more likely to be picked.
- * Their lists of numbers are cut once, between neurons, and the halves are
- * joined. Then a few of those numbers are changed a little.
- * The best network of the last round is written out for the window.
+ * player. Every network plays the same serve, so a higher score is a better
+ * player and not a luckier opening.
+ * The best few are copied unchanged, so the best score cannot fall. The
+ * others are built from several strong players, not from the single winner
+ * alone. A small change to only that winner usually makes it miss the ball,
+ * and then the round has nothing else to improve from. Two strong players
+ * are picked, and a higher score is more likely to be picked. Their lists
+ * of numbers are split between two neurons and joined. Then a few numbers
+ * are moved a little.
+ * Training and the window are separate runs, so the winner is written to a
+ * file the window can read after training has finished.
  */
 public final class GeneticTrainer {
 
@@ -35,10 +39,14 @@ public final class GeneticTrainer {
     private static final int ELITE_PART = 50;
     /**
      * How many players are looked at each time one is picked. The one with
-     * the highest score is kept. This is done twice, once for each half.
+     * the highest score among them is kept. This happens twice, and those
+     * two become the players a new network is built from.
      */
     private static final int TOURNAMENT = 5;
-    /** How often the two lists are cut and joined, rather than copied whole. */
+    /**
+     * How often the two lists are split and joined. Otherwise the stronger
+     * of the two is copied whole, and only a few numbers are moved.
+     */
     private static final double CROSSOVER_CHANCE = 0.7;
     /** About one number in ten is moved after the lists are joined. */
     private static final double MUTATION_CHANCE = 0.1;
@@ -46,11 +54,16 @@ public final class GeneticTrainer {
     private static final double MUTATION_SIZE = 0.3;
     /** Highest absolute value a number may have, so the numbers cannot grow without limit. */
     private static final double WEIGHT_LIMIT = 12;
-    /** Every network plays this serve, every round. */
+    /**
+     * The serve every network plays, in every round. One opening means the
+     * scores can be compared from round to round. A new serve each round
+     * would move the best score up and down with the opening.
+     */
     private static final long GAME_SEED = 1;
 
     private final PlayScorer scorer = new PlayScorer();
-    private final Random random = new Random(1);
+    /** Same fixed seed as the serve, so this training run can be repeated. */
+    private final Random random = new Random(GAME_SEED);
 
     public static void main(String[] args) {
         GeneticTrainer trainer = new GeneticTrainer();
@@ -58,7 +71,10 @@ public final class GeneticTrainer {
         saveForWindow(best);
     }
 
-    /** Writes the leader where the window can load it. */
+    /**
+     * A variable lives only while training is running. The window starts
+     * later, on its own, and reads this file.
+     */
     private static void saveForWindow(NeuralNetwork<?> best) {
         File folder = new File("src/main/resources");
         if (!folder.isDirectory() && !folder.mkdirs()) {
@@ -121,10 +137,9 @@ public final class GeneticTrainer {
     }
 
     /**
-     * Copies the leaders unchanged. Every later slot is filled by picking
-     * two players, joining their numbers at one cut, and moving a few
-     * numbers. The lists are copied first, so a later slot cannot overwrite
-     * one that has not been read yet.
+     * Builds the next round. {@code ranked} is best first: the highest score
+     * is at index 0. Number lists are copied before anyone is changed, so a
+     * later slot cannot overwrite a list that has not been read yet.
      */
     private List<Candidate> breedNext(List<Candidate> ranked) {
         int eliteCount = Math.max(1, ranked.size() / ELITE_PART);
@@ -133,15 +148,18 @@ public final class GeneticTrainer {
             genes.add(candidate.weights.clone());
         }
         List<Candidate> next = new ArrayList<>();
+        // Keep this best group exactly, so the best score cannot fall.
         for (int index = 0; index < eliteCount; index++) {
             next.add(ranked.get(index));
         }
         List<Candidate> reusable = new ArrayList<>(ranked.subList(eliteCount, ranked.size()));
         for (Candidate slot : reusable) {
+            // Two picks. Each pick looks at five players and keeps the better one.
             int first = tournament(ranked.size());
             int second = tournament(ranked.size());
             double[] child;
             if (random.nextDouble() < CROSSOVER_CHANCE) {
+                // Split between neurons: one player's numbers, then the other's.
                 child = cross(genes.get(first), genes.get(second));
             } else if (first <= second) {
                 child = genes.get(first).clone();
@@ -196,6 +214,8 @@ public final class GeneticTrainer {
             return which * perHidden;
         }
         int hiddenWeights = HIDDEN * perHidden;
+        // Each output neuron has one number per hidden neuron, plus one extra.
+        // which - HIDDEN is how many of those whole output neurons to keep.
         int perOutput = HIDDEN + 1;
         return hiddenWeights + (which - HIDDEN) * perOutput;
     }
@@ -206,6 +226,8 @@ public final class GeneticTrainer {
             if (random.nextDouble() >= MUTATION_CHANCE) {
                 continue;
             }
+            // nextGaussian() is a random amount, usually near zero.
+            // Times MUTATION_SIZE, the number moves a little.
             weights[index] = clamp(weights[index] + random.nextGaussian() * MUTATION_SIZE);
         }
     }

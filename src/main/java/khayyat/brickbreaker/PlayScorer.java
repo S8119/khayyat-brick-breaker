@@ -119,33 +119,25 @@ public final class PlayScorer {
     }
 
     /**
-     * Tracks paddle hits that come back with no brick broken since the last hit.
+     * Counts paddle hits in a row that break no brick.
      * Five of those in a row ends the rally.
      */
     static final class Rally {
 
-        /** Paddle hits in a row with no brick broken between them. */
+        /** How many paddle hits in a row have broken no brick. */
         private int emptyStreak;
-        /** True after a brick breaks, until the ball next hits the paddle. */
-        private boolean brickSincePaddle;
 
         /**
          * {@code newBricks} and {@code newPaddles} are how many of each this
-         * frame added. A brick clears the streak. A paddle hit counts only
-         * when no brick has broken since the previous paddle hit.
+         * frame added. A hit that breaks a brick sets the count to 0. A hit
+         * that does not adds one. The hit after a brick starts again at one
+         * when that hit breaks no brick.
          */
         void record(int newBricks, int newPaddles) {
             if (newBricks > 0) {
-                brickSincePaddle = true;
                 emptyStreak = 0;
-            }
-            if (newPaddles > 0) {
-                if (newBricks == 0 && !brickSincePaddle) {
-                    emptyStreak += newPaddles;
-                } else {
-                    emptyStreak = 0;
-                }
-                brickSincePaddle = false;
+            } else if (newPaddles > 0) {
+                emptyStreak += newPaddles;
             }
         }
 
@@ -156,7 +148,6 @@ public final class PlayScorer {
         /** A new serve starts the empty-hit count over. */
         void reset() {
             emptyStreak = 0;
-            brickSincePaddle = false;
         }
     }
 }
