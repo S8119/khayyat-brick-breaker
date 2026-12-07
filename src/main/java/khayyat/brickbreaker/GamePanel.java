@@ -1,11 +1,13 @@
 package khayyat.brickbreaker;
 
+import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
+import java.awt.Stroke;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
@@ -293,6 +295,8 @@ public final class GamePanel extends JPanel {
     }
 
     private void drawBricks(Graphics2D graphics) {
+        // The ring is only drawn while the trained player has the paddle.
+        Brick target = computerPlays() ? scorer.aimBrick() : null;
         for (Brick brick : world.bricks()) {
             if (brick.isBroken()) {
                 continue;
@@ -318,7 +322,25 @@ public final class GamePanel extends JPanel {
                     4,
                     4,
                     4);
+            if (brick == target) {
+                drawAimRing(graphics, brick);
+            }
         }
+    }
+
+    /** A bright ring around the brick the trained player is trying to hit. */
+    private void drawAimRing(Graphics2D graphics, Brick brick) {
+        Stroke previous = graphics.getStroke();
+        graphics.setStroke(new BasicStroke(3f));
+        graphics.setColor(ACCENT);
+        graphics.drawRoundRect(
+                brick.left() - 3,
+                brick.top() - 3,
+                brick.width() + 6,
+                brick.height() + 6,
+                12,
+                12);
+        graphics.setStroke(previous);
     }
 
     private void drawPaddle(Graphics2D graphics) {

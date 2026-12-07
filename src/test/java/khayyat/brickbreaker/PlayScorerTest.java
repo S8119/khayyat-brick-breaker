@@ -2,6 +2,8 @@ package khayyat.brickbreaker;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -13,7 +15,41 @@ class PlayScorerTest {
 
     @Test
     void scorePaysForBricksAndPaddleHits() {
-        assertEquals(230, PlayScorer.score(2, 3), 0.001);
+        assertEquals(230, PlayScorer.score(2, 3, 0), 0.001);
+    }
+
+    @Test
+    void aimedBrickAddsFiveHundred() {
+        // Two bricks are 200, three paddle hits are 30, and one aimed hit is 500.
+        assertEquals(730, PlayScorer.score(2, 3, 1), 0.001);
+    }
+
+    @Test
+    void targetIsTheClosestBrickAndStaysUntilItBreaks() {
+        GameWorld world = new GameWorld(1);
+        PlayScorer.Aim aim = new PlayScorer.Aim();
+        Brick first = aim.update(world);
+        assertNotNull(first);
+        Ball ball = world.ball();
+        double chosen = distanceTo(first, ball);
+        for (Brick brick : world.bricks()) {
+            if (!brick.isBroken()) {
+                assertTrue(distanceTo(brick, ball) + 0.001 >= chosen);
+            }
+        }
+        // Looking again, before that brick breaks, keeps the same target.
+        assertEquals(first, aim.update(world));
+
+        Brick other = unbrokenBesides(world, first);
+        assertNotNull(other);
+        other.destroy();
+        // A different brick breaking leaves the target where it is.
+        assertEquals(first, aim.update(world));
+
+        first.destroy();
+        Brick second = aim.update(world);
+        assertNotEquals(first, second);
+        assertFalse(second.isBroken());
     }
 
     @Test
@@ -88,5 +124,20 @@ class PlayScorerTest {
         double fitness = new PlayScorer().play(network, 1);
 
         assertTrue(fitness >= 0);
+    }
+
+    private static double distanceTo(Brick brick, Ball ball) {
+        double across = brick.centerHorizontal() - ball.centerHorizontal();
+        double down = brick.centerVertical() - ball.centerVertical();
+        return across * across + down * down;
+    }
+
+    private static Brick unbrokenBesides(GameWorld world, Brick skip) {
+        for (Brick brick : world.bricks()) {
+            if (brick != skip && !brick.isBroken()) {
+                return brick;
+            }
+        }
+        return null;
     }
 }

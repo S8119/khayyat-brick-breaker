@@ -47,15 +47,13 @@ public final class TrainedPlayer {
      * or the file does not match this network's size.
      */
     static NeuralNetwork<?> loadOrNull() {
-        // The classpath copy is there after a build. The source file is the
-        // fallback when the window is launched before that copy is refreshed.
-        InputStream in = TrainedPlayer.class.getResourceAsStream("/" + FILE_NAME);
-        if (in != null) {
-            try {
-                return load(in);
-            } catch (IOException exception) {
-                return null;
-            }
+        // The classpath copy is there after a build. A file from an older
+        // network, with a different number of inputs, does not fit, so the
+        // source file is tried next. That is the copy training just wrote.
+        NeuralNetwork<?> saved = readQuietly(
+                TrainedPlayer.class.getResourceAsStream("/" + FILE_NAME));
+        if (saved != null) {
+            return saved;
         }
         File file = new File("src/main/resources", FILE_NAME);
         if (!file.isFile()) {
@@ -63,6 +61,18 @@ public final class TrainedPlayer {
         }
         try (FileInputStream fileIn = new FileInputStream(file)) {
             return load(fileIn);
+        } catch (IOException exception) {
+            return null;
+        }
+    }
+
+    /** Reads a stream written by {@link #save}, or null when it cannot be read. */
+    private static NeuralNetwork<?> readQuietly(InputStream in) {
+        if (in == null) {
+            return null;
+        }
+        try {
+            return load(in);
         } catch (IOException exception) {
             return null;
         }
