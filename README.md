@@ -14,9 +14,7 @@ The score is bricks broken times 100, plus paddle hits times 10, plus 500 when t
 
 A clip of the trained network playing.
 
-https://github.com/user-attachments/assets/b7762c4c-d0d6-4e5a-8fbc-84d38393128f
-
-
+https://github.com/user-attachments/assets/48c40e40-a6a2-46ca-bc57-e576939b678a
 
 #### Links
 
