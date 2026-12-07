@@ -30,7 +30,11 @@ public final class BrickBreaker {
         frame.pack();
         frame.setLocationRelativeTo(null);
         frame.setVisible(true);
-        // Key bindings need the panel to own focus once the window is showing.
+        // Pop the window up on top of everything else, then let it sit normally.
+        frame.setAlwaysOnTop(true);
+        frame.toFront();
+        frame.requestFocus();
+        SwingUtilities.invokeLater(() -> frame.setAlwaysOnTop(false));
         panel.requestFocusInWindow();
     }
 

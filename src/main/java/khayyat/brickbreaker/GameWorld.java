@@ -5,12 +5,15 @@ import java.util.List;
 import java.util.Random;
 
 /**
- * Rules of the game: movement, bounces, score, lives, and levels.
- * Drawing and keyboard handling live in {@link GamePanel}.
+ * Rules of one game. Nothing in this class draws or opens a window, so a
+ * training loop can call {@link #act(int)} and {@link #step()} as fast as it
+ * can run. {@link GamePanel} is only the human view of the same rules.
  */
 public final class GameWorld {
 
     public static final int STARTING_LIVES = 3;
+    /** Pixels the paddle moves when {@link #act(int)} is told to go left or right. */
+    public static final int PADDLE_STEP = 9;
 
     // The first level has FIRST_ROWS rows. Each later level adds one, until
     // the wall is MAX_ROWS tall. BRICK_TOP leaves room for the score line.
@@ -24,58 +27,68 @@ public final class GameWorld {
     private static final int BASE_PADDLE_WIDTH = 124;
     private static final int PADDLE_HEIGHT = 14;
     private static final int BALL_DIAMETER = 14;
-    // The fastest step stays thinner than the paddle and the bricks, so the
-    // ball cannot pass through them between frames.
     private static final double BASE_SPEED = 4.0;
-    private static final double MAX_SPEED = 8.0;
+    /**
+     * Fastest the ball can move, in pixels per frame. The paddle is 14 pixels
+     * tall and a brick is 18, so one frame cannot jump over them. The network
+     * is shown vx and vy divided by this, so full speed comes out as 1 or -1.
+     */
+    public static final double MAX_BALL_SPEED = 8.0;
 
     private final Ball ball = new Ball(BALL_DIAMETER);
     private final Paddle paddle = new Paddle(BASE_PADDLE_WIDTH, PADDLE_HEIGHT);
     private final List<Brick> bricks = new ArrayList<>();
-    private final Random random = new Random();
+    private final Random random;
 
-    private GamePhase phase = GamePhase.READY;
+    private GamePhase phase = GamePhase.PLAYING;
     private int score;
     private int lives = STARTING_LIVES;
     private int level = 1;
+    private int bricksBroken;
+    private int paddleHits;
 
+    /** A new game with an unpredictable serve. The ball is already moving. */
     public GameWorld() {
-        buildBricks();
-        paddle.centerOn(Board.WIDTH / 2);
-        stickBallToPaddle();
+        this(new Random());
     }
 
-    /** Starts a new game at level 1 and leaves the ball on the paddle. */
+    /**
+     * A new game whose serves come from {@code seed}. The same seed repeats
+     * the same opening, which makes a training run reproducible.
+     */
+    public GameWorld(long seed) {
+        this(new Random(seed));
+    }
+
+    /**
+     * A new game that draws each serve from {@code random}. The ball is
+     * launched before this returns, so there is no title screen and no wait.
+     */
+    public GameWorld(Random random) {
+        this.random = random;
+        start();
+    }
+
+    /** Starts a new game at level 1 and launches the ball immediately. */
     public void start() {
         score = 0;
         lives = STARTING_LIVES;
         level = 1;
-        serveLevel();
+        bricksBroken = 0;
+        paddleHits = 0;
+        beginLevel();
     }
 
-    /** Sends the ball off the paddle. Does nothing unless a serve is waiting. */
-    public void launch() {
-        if (phase != GamePhase.SERVING) {
-            return;
+    /**
+     * Moves the paddle for one frame. Negative goes left, positive goes right,
+     * and zero stays put. Call {@link #step()} after this to advance the ball.
+     */
+    public void act(int direction) {
+        if (direction < 0) {
+            movePaddleBy(-PADDLE_STEP);
+        } else if (direction > 0) {
+            movePaddleBy(PADDLE_STEP);
         }
-        double speed = speedForLevel();
-        // 25 to 45 degrees, left or right. Straight up is dull, and a flatter
-        // angle skims along the brick wall.
-        double tilt = 25 + random.nextDouble() * 20;
-        if (random.nextBoolean()) {
-            tilt = -tilt;
-        }
-        double angle = Math.toRadians(tilt);
-        ball.setSpeed(speed * Math.sin(angle), -speed * Math.cos(angle));
-        phase = GamePhase.PLAYING;
-    }
-
-    public void advanceLevel() {
-        if (phase != GamePhase.LEVEL_CLEARED) {
-            return;
-        }
-        level++;
-        serveLevel();
     }
 
     public void togglePause() {
@@ -91,7 +104,6 @@ public final class GameWorld {
             return;
         }
         paddle.moveBy(amount);
-        stickBallIfResting();
     }
 
     public void placePaddle(int center) {
@@ -99,18 +111,13 @@ public final class GameWorld {
             return;
         }
         paddle.centerOn(center);
-        stickBallIfResting();
     }
 
     /**
-     * Moves the ball one frame. While the player is aiming, the ball stays
-     * glued to the paddle instead.
+     * Moves the ball one frame. Losing a life or clearing the wall starts the
+     * next round before this returns, with the ball already launched.
      */
     public void step() {
-        if (phase == GamePhase.READY || phase == GamePhase.SERVING) {
-            stickBallToPaddle();
-            return;
-        }
         if (phase != GamePhase.PLAYING) {
             return;
         }
@@ -124,7 +131,8 @@ public final class GameWorld {
         bounceOffPaddle();
         breakBricks();
         if (wallCleared()) {
-            phase = GamePhase.LEVEL_CLEARED;
+            level++;
+            beginLevel();
         }
     }
 
@@ -144,6 +152,16 @@ public final class GameWorld {
         return score;
     }
 
+    /** Bricks destroyed since {@link #start()}, including later levels. */
+    public int bricksBroken() {
+        return bricksBroken;
+    }
+
+    /** Paddle bounces since {@link #start()}. */
+    public int paddleHits() {
+        return paddleHits;
+    }
+
     public int lives() {
         return lives;
     }
@@ -156,12 +174,35 @@ public final class GameWorld {
         return phase;
     }
 
-    /** Resizes the paddle for this level, rebuilds the wall, and waits to serve. */
-    private void serveLevel() {
+    /** Builds this level's wall and serves at once. */
+    private void beginLevel() {
         paddle.resize(paddleWidthForLevel());
         buildBricks();
-        stickBallToPaddle();
-        phase = GamePhase.SERVING;
+        serve();
+    }
+
+    /**
+     * Parks the paddle at a random spot and the ball at a random spot on top
+     * of it, then launches. Where the ball sits chooses the angle: left of
+     * center travels up and left, and right of center travels up and right.
+     */
+    private void serve() {
+        int travel = Board.WIDTH - paddle.width();
+        paddle.centerOn(random.nextInt(travel + 1) + paddle.width() / 2);
+        double along = paddle.width() - ball.diameter();
+        double ballLeft = paddle.left() + random.nextDouble() * along;
+        ball.placeAt(ballLeft, paddle.top() - ball.diameter());
+        double half = paddle.width() / 2.0;
+        double offset = (ball.centerHorizontal() - paddle.centerHorizontal()) / half;
+        if (offset < -1) {
+            offset = -1;
+        } else if (offset > 1) {
+            offset = 1;
+        }
+        double speed = speedForLevel();
+        double angle = offset * Math.toRadians(55);
+        ball.setSpeed(speed * Math.sin(angle), -speed * Math.cos(angle));
+        phase = GamePhase.PLAYING;
     }
 
     private void buildBricks() {
@@ -179,25 +220,11 @@ public final class GameWorld {
         }
     }
 
-    private void stickBallIfResting() {
-        if (phase == GamePhase.READY || phase == GamePhase.SERVING) {
-            stickBallToPaddle();
-        }
-    }
-
-    /** Centers the ball on the paddle and stops it until the next launch. */
-    private void stickBallToPaddle() {
-        double left = paddle.centerHorizontal() - ball.diameter() / 2.0;
-        ball.placeAt(left, paddle.top() - ball.diameter());
-        ball.setSpeed(0, 0);
-    }
-
     private void loseLife() {
         lives--;
-        // A life remains, so put the ball back on the paddle for another serve.
+        // Another life means another serve right away, on the same wall.
         if (lives > 0) {
-            stickBallToPaddle();
-            phase = GamePhase.SERVING;
+            serve();
             return;
         }
         phase = GamePhase.GAME_OVER;
@@ -238,6 +265,7 @@ public final class GameWorld {
         double speed = Math.hypot(ball.horizontalSpeed(), ball.verticalSpeed());
         double angle = offset * Math.toRadians(55);
         ball.setSpeed(speed * Math.sin(angle), -speed * Math.cos(angle));
+        paddleHits++;
         // Lift the ball clear of the paddle so the next frame does not hit again.
         ball.placeAt(ball.left(), paddle.top() - ball.diameter());
     }
@@ -252,6 +280,7 @@ public final class GameWorld {
                 continue;
             }
             brick.destroy();
+            bricksBroken++;
             score += brick.points();
             if (struckOnTheSide(brick)) {
                 reverseHorizontal = true;
@@ -288,14 +317,9 @@ public final class GameWorld {
         return true;
     }
 
-    /**
-     * Pause, a cleared level, and game over ignore the paddle. Otherwise the
-     * player could slide it under a frozen ball.
-     */
+    /** Pause and game over ignore the paddle, so a frozen ball cannot be dodged. */
     private boolean acceptsInput() {
-        return phase == GamePhase.READY
-                || phase == GamePhase.SERVING
-                || phase == GamePhase.PLAYING;
+        return phase == GamePhase.PLAYING;
     }
 
     /** Eight pixels narrower each level, but never thinner than 76. */
@@ -305,6 +329,6 @@ public final class GameWorld {
 
     /** Half a pixel faster each level, capped so the ball cannot tunnel. */
     private double speedForLevel() {
-        return Math.min(MAX_SPEED, BASE_SPEED + (level - 1) * 0.5);
+        return Math.min(MAX_BALL_SPEED, BASE_SPEED + (level - 1) * 0.5);
     }
 }

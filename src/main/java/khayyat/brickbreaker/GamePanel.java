@@ -14,16 +14,19 @@ import javax.swing.AbstractAction;
 import javax.swing.JPanel;
 import javax.swing.KeyStroke;
 import javax.swing.Timer;
+import org.neuroph.core.NeuralNetwork;
 
 /**
- * The court: draws the world and turns the keyboard and mouse into paddle movement.
+ * The window's view of one game. The trained player moves the paddle until
+ * a person clicks or presses an arrow, A, or D. Moving the mouse does not
+ * take the paddle. After a click or a move key, the person has the paddle
+ * for the rest of this game. Starting a new game hands it back.
+ * Training itself does not use this class. It drives {@link GameWorld} directly.
  */
 public final class GamePanel extends JPanel {
 
-    /** About 60 frames per second. */
+    /** About 60 frames per second. The headless game does not use this timer. */
     private static final int FRAME_DELAY_MILLIS = 16;
-    /** Pixels the paddle moves on each frame while a direction key is held. */
-    private static final int PADDLE_SPEED = 9;
 
     private static final Color BACKGROUND = new Color(15, 23, 42);
     private static final Color INK = new Color(226, 232, 240);
@@ -49,6 +52,9 @@ public final class GamePanel extends JPanel {
     };
 
     private final GameWorld world = new GameWorld();
+    private final PlayScorer scorer = new PlayScorer();
+    /** Null when no trained player has been saved yet. Then only a person plays. */
+    private final NeuralNetwork<?> computer = TrainedPlayer.loadOrNull();
     private final Timer timer;
     private final Font statusFont = new Font(Font.SANS_SERIF, Font.BOLD, 16);
     private final Font titleFont = new Font(Font.SANS_SERIF, Font.BOLD, 48);
@@ -64,6 +70,11 @@ public final class GamePanel extends JPanel {
     private boolean spaceHeld;
     private boolean pauseHeld;
     private boolean restartHeld;
+    /**
+     * False while the trained player is moving the paddle. Becomes true when
+     * a person clicks or presses an arrow, A, or D.
+     */
+    private boolean humanPlaying;
 
     public GamePanel() {
         setPreferredSize(new Dimension(Board.WIDTH, Board.HEIGHT));
@@ -95,16 +106,30 @@ public final class GamePanel extends JPanel {
         drawBricks(canvas);
         drawPaddle(canvas);
         drawBall(canvas);
-        if (world.phase() != GamePhase.READY) {
-            drawStatus(canvas);
-        }
-        // Drawn last so menus and pause cover the court underneath.
+        drawStatus(canvas);
+        // Drawn last so pause and game over cover the court underneath.
         drawOverlay(canvas);
         canvas.dispose();
     }
 
     private void tick() {
-        // Opposite keys cancel, so holding both leaves the paddle where it is.
+        if (computerPlays()) {
+            // Same look-and-decide step the trainer used while scoring.
+            world.act(scorer.decide(computer, world));
+        } else {
+            // Opposite keys cancel, so holding both leaves the paddle where it is.
+            world.act(heldDirection());
+        }
+        world.step();
+        repaint();
+    }
+
+    /** The trained player moves the paddle only until a person takes over. */
+    private boolean computerPlays() {
+        return computer != null && !humanPlaying && world.phase() == GamePhase.PLAYING;
+    }
+
+    private int heldDirection() {
         int direction = 0;
         if (leftArrow || leftLetter) {
             direction--;
@@ -112,11 +137,7 @@ public final class GamePanel extends JPanel {
         if (rightArrow || rightLetter) {
             direction++;
         }
-        if (direction != 0) {
-            world.movePaddleBy(direction * PADDLE_SPEED);
-        }
-        world.step();
-        repaint();
+        return direction;
     }
 
     /** Arrows and A or D are holds. Space, P, and R fire once per press. */
@@ -157,6 +178,10 @@ public final class GamePanel extends JPanel {
     }
 
     private void setHeld(boolean left, boolean arrow, boolean held) {
+        // Pressing a move key is the person taking the paddle.
+        if (held) {
+            humanPlaying = true;
+        }
         if (left && arrow) {
             leftArrow = held;
         } else if (left) {
@@ -173,7 +198,10 @@ public final class GamePanel extends JPanel {
             return;
         }
         spaceHeld = true;
-        handlePrimaryAction();
+        // Space during play does nothing. After the last life it starts a new game.
+        if (world.phase() == GamePhase.GAME_OVER) {
+            startWithComputer();
+        }
     }
 
     private void releaseSpace() {
@@ -197,6 +225,16 @@ public final class GamePanel extends JPanel {
             return;
         }
         restartHeld = true;
+        startWithComputer();
+    }
+
+    /**
+     * R, space after the last life, and a click after the last life all do
+     * this. A new game always starts with the trained player. A click or an
+     * arrow during play is what gives the paddle to the person.
+     */
+    private void startWithComputer() {
+        humanPlaying = false;
         world.start();
     }
 
@@ -205,14 +243,12 @@ public final class GamePanel extends JPanel {
     }
 
     private void handlePrimaryAction() {
-        GamePhase phase = world.phase();
-        if (phase == GamePhase.READY || phase == GamePhase.GAME_OVER) {
-            world.start();
-        } else if (phase == GamePhase.SERVING) {
-            world.launch();
-        } else if (phase == GamePhase.LEVEL_CLEARED) {
-            world.advanceLevel();
+        if (world.phase() == GamePhase.GAME_OVER) {
+            startWithComputer();
+            return;
         }
+        // A click during play is the person taking the paddle.
+        humanPlaying = true;
     }
 
     private void listenToPointer() {
@@ -220,7 +256,7 @@ public final class GamePanel extends JPanel {
             @Override
             public void mousePressed(MouseEvent event) {
                 requestFocusInWindow();
-                // A click does the same thing as space: start, launch, or continue.
+                // A click starts a new game once the last life is gone.
                 handlePrimaryAction();
             }
 
@@ -239,6 +275,11 @@ public final class GamePanel extends JPanel {
     }
 
     private void followPointer(MouseEvent event) {
+        // The mouse never takes the paddle from the trained player.
+        // It only steers after a click or a move key has already done that.
+        if (!humanPlaying) {
+            return;
+        }
         // A held key wins over the mouse so the two controls do not fight.
         if (leftArrow || rightArrow || leftLetter || rightLetter) {
             return;
@@ -305,6 +346,10 @@ public final class GamePanel extends JPanel {
         graphics.drawString("Score  " + world.score(), 20, 34);
         drawCentered(graphics, "Level  " + world.level(), 34);
         drawLives(graphics);
+        if (computerPlays()) {
+            graphics.setFont(hintFont);
+            drawCentered(graphics, "Computer playing. Click or press an arrow to play.", Board.HEIGHT - 16);
+        }
     }
 
     /** One dot per remaining life, packed against the right edge. */
@@ -319,43 +364,13 @@ public final class GamePanel extends JPanel {
 
     private void drawOverlay(Graphics2D graphics) {
         GamePhase phase = world.phase();
-        // Play needs no message. Every other phase says what to do next.
-        if (phase == GamePhase.PLAYING) {
-            return;
-        }
-        if (phase == GamePhase.SERVING) {
-            graphics.setFont(hintFont);
-            graphics.setColor(INK);
-            drawCentered(graphics, "Press space to launch", 390);
-            return;
-        }
-        if (phase == GamePhase.READY) {
-            drawBanner(
-                    graphics,
-                    "Brick Breaker",
-                    "Clear the wall. Don't drop the ball.",
-                    "Mouse, arrows, or A and D move the paddle",
-                    "Space launches     P pauses     R restarts",
-                    "Press space to start");
-            return;
-        }
         if (phase == GamePhase.PAUSED) {
             drawBanner(
                     graphics,
                     "Paused",
                     "Score " + world.score() + "     Level " + world.level(),
                     "Press P to resume");
-            return;
-        }
-        if (phase == GamePhase.LEVEL_CLEARED) {
-            drawBanner(
-                    graphics,
-                    "Level clear",
-                    "Score " + world.score(),
-                    "Press space for level " + (world.level() + 1));
-            return;
-        }
-        if (phase == GamePhase.GAME_OVER) {
+        } else if (phase == GamePhase.GAME_OVER) {
             drawBanner(
                     graphics,
                     "Game over",
