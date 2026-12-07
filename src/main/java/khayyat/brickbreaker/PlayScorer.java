@@ -235,6 +235,8 @@ public final class PlayScorer {
                 }
                 double across = brick.centerHorizontal() - ball.centerHorizontal();
                 double down = brick.centerVertical() - ball.centerVertical();
+                // Squared distance. A closer brick has the smaller square,
+                // so the square root would not change the choice.
                 double distance = across * across + down * down;
                 if (best == null || distance < bestDistance) {
                     best = brick;

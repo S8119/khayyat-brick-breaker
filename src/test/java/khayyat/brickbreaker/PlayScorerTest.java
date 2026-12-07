@@ -126,6 +126,11 @@ class PlayScorerTest {
         assertTrue(fitness >= 0);
     }
 
+    /**
+     * Squared distance from the ball to the brick's center.
+     * The square root is the usual distance. Leaving it off keeps the same
+     * closer-brick ordering the game uses.
+     */
     private static double distanceTo(Brick brick, Ball ball) {
         double across = brick.centerHorizontal() - ball.centerHorizontal();
         double down = brick.centerVertical() - ball.centerVertical();

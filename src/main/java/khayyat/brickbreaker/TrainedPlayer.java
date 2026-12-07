@@ -43,15 +43,21 @@ public final class TrainedPlayer {
     }
 
     /**
-     * The saved player, or null when training has not written one yet
-     * or the file does not match this network's size.
+     * The saved player, or null when neither copy can be read.
+     * The classpath copy is read first. A build puts that copy there.
+     * The file under src/main/resources is read next, when the classpath
+     * copy is missing or was saved for a different number of inputs.
      */
     static NeuralNetwork<?> loadOrNull() {
-        // The classpath copy is there after a build. A file from an older
-        // network, with a different number of inputs, does not fit, so the
-        // source file is tried next. That is the copy training just wrote.
-        NeuralNetwork<?> saved = readQuietly(
-                TrainedPlayer.class.getResourceAsStream("/" + FILE_NAME));
+        NeuralNetwork<?> saved = null;
+        InputStream in = TrainedPlayer.class.getResourceAsStream("/" + FILE_NAME);
+        if (in != null) {
+            try {
+                saved = load(in);
+            } catch (IOException exception) {
+                saved = null;
+            }
+        }
         if (saved != null) {
             return saved;
         }
@@ -61,18 +67,6 @@ public final class TrainedPlayer {
         }
         try (FileInputStream fileIn = new FileInputStream(file)) {
             return load(fileIn);
-        } catch (IOException exception) {
-            return null;
-        }
-    }
-
-    /** Reads a stream written by {@link #save}, or null when it cannot be read. */
-    private static NeuralNetwork<?> readQuietly(InputStream in) {
-        if (in == null) {
-            return null;
-        }
-        try {
-            return load(in);
         } catch (IOException exception) {
             return null;
         }
