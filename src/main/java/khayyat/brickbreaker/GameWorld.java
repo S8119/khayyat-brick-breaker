@@ -1,6 +1,7 @@
 package khayyat.brickbreaker;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Random;
 
@@ -18,6 +19,8 @@ public final class GameWorld {
     // The first level has FIRST_ROWS rows. Each later level adds one, until
     // the wall is MAX_ROWS tall. BRICK_TOP leaves room for the score line.
     private static final int COLUMNS = 10;
+    /** Share of the grid that holds a brick. The rest of the cells stay empty. */
+    private static final int FILLED_PERCENT = 60;
     private static final int FIRST_ROWS = 4;
     private static final int MAX_ROWS = 8;
     private static final int MARGIN = 20;
@@ -39,6 +42,8 @@ public final class GameWorld {
     private final Paddle paddle = new Paddle(BASE_PADDLE_WIDTH, PADDLE_HEIGHT);
     private final List<Brick> bricks = new ArrayList<>();
     private final Random random;
+    /** Picks which cells hold a brick. The count is always {@link #FILLED_PERCENT}. */
+    private final Random wallRandom;
 
     private GamePhase phase = GamePhase.PLAYING;
     private int score;
@@ -53,8 +58,8 @@ public final class GameWorld {
     }
 
     /**
-     * A new game whose serves come from {@code seed}. The same seed repeats
-     * the same opening, which makes a training run reproducible.
+     * A new game whose serves and walls come from {@code seed}. The same seed
+     * repeats the same opening, which makes a training run reproducible.
      */
     public GameWorld(long seed) {
         this(new Random(seed));
@@ -66,6 +71,9 @@ public final class GameWorld {
      */
     public GameWorld(Random random) {
         this.random = random;
+        // One draw starts the wall's own sequence. The serve still takes
+        // the next draws for the paddle and the ball.
+        this.wallRandom = new Random(random.nextLong());
         start();
     }
 
@@ -205,18 +213,32 @@ public final class GameWorld {
         phase = GamePhase.PLAYING;
     }
 
+    /**
+     * Builds a new wall. The grid has the usual columns, and later levels
+     * add a row. Sixty percent of those cells are filled, and the chosen
+     * cells change every time, so each game puts the same share of bricks
+     * in different places.
+     */
     private void buildBricks() {
         bricks.clear();
         int rows = Math.min(MAX_ROWS, FIRST_ROWS + level - 1);
         int brickWidth = (Board.WIDTH - MARGIN * 2 - GAP * (COLUMNS - 1)) / COLUMNS;
-        for (int row = 0; row < rows; row++) {
+        int slots = rows * COLUMNS;
+        int count = slots * FILLED_PERCENT / 100;
+        List<Integer> cells = new ArrayList<>();
+        for (int cell = 0; cell < slots; cell++) {
+            cells.add(cell);
+        }
+        Collections.shuffle(cells, wallRandom);
+        for (int index = 0; index < count; index++) {
+            int cell = cells.get(index);
+            int row = cell / COLUMNS;
+            int column = cell % COLUMNS;
             // The top row is worth the most. Each row below is worth 10 less.
             int points = (rows - row) * 10;
-            for (int column = 0; column < COLUMNS; column++) {
-                int left = MARGIN + column * (brickWidth + GAP);
-                int top = BRICK_TOP + row * (BRICK_HEIGHT + GAP);
-                bricks.add(new Brick(left, top, brickWidth, BRICK_HEIGHT, points, row));
-            }
+            int left = MARGIN + column * (brickWidth + GAP);
+            int top = BRICK_TOP + row * (BRICK_HEIGHT + GAP);
+            bricks.add(new Brick(left, top, brickWidth, BRICK_HEIGHT, points, row));
         }
     }
 

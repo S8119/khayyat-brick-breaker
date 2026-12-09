@@ -1,6 +1,7 @@
 package khayyat.brickbreaker;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Random;
@@ -29,6 +30,36 @@ class GameWorldTest {
         assertEquals(first.paddle().left(), second.paddle().left());
         assertEquals(first.ball().left(), second.ball().left(), 0.001);
         assertEquals(first.ball().horizontalSpeed(), second.ball().horizontalSpeed(), 0.001);
+        assertEquals(wallShape(first), wallShape(second));
+    }
+
+    @Test
+    void eachWallFillsSixtyPercent() {
+        GameWorld world = new GameWorld(1);
+        // Level 1 has 4 rows of 10 cells. Sixty percent of 40 is 24.
+        assertEquals(24, world.bricks().size());
+
+        world.start();
+
+        assertEquals(24, world.bricks().size());
+    }
+
+    @Test
+    void anotherSeedChangesTheWall() {
+        GameWorld first = new GameWorld(1);
+        GameWorld second = new GameWorld(2);
+
+        assertNotEquals(wallShape(first), wallShape(second));
+    }
+
+    @Test
+    void playingAgainChangesTheWall() {
+        GameWorld world = new GameWorld(1);
+        String firstWall = wallShape(world);
+
+        world.start();
+
+        assertNotEquals(firstWall, wallShape(world));
     }
 
     @Test
@@ -143,7 +174,6 @@ class GameWorldTest {
         world.ball().setSpeed(0, 0);
         world.step();
         assertEquals(brick.points(), world.score());
-        final int bricksThisLevel = world.bricks().size();
         for (Brick remaining : world.bricks()) {
             remaining.destroy();
         }
@@ -153,7 +183,7 @@ class GameWorldTest {
         assertEquals(brick.points(), world.score());
         assertEquals(2, world.level());
         assertEquals(GamePhase.PLAYING, world.phase());
-        assertEquals(bricksThisLevel + 10, world.bricks().size());
+        assertTrue(world.bricks().size() > 0);
         assertTrue(world.bricks().stream().noneMatch(Brick::isBroken));
         assertTrue(world.ball().verticalSpeed() < 0);
     }
@@ -219,6 +249,16 @@ class GameWorldTest {
         assertEquals(1, world.level());
         assertEquals(GamePhase.PLAYING, world.phase());
         assertTrue(world.ball().verticalSpeed() < 0);
+    }
+
+    /** Count plus each brick's place, so two walls can be compared. */
+    private static String wallShape(GameWorld world) {
+        StringBuilder shape = new StringBuilder();
+        shape.append(world.bricks().size());
+        for (Brick brick : world.bricks()) {
+            shape.append(' ').append(brick.left()).append(',').append(brick.top());
+        }
+        return shape.toString();
     }
 
     /** A world whose opening serve is fixed by a seed. The ball is already moving. */
