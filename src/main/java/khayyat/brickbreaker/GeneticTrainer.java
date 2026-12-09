@@ -12,12 +12,12 @@ import org.neuroph.util.TransferFunctionType;
 /**
  * Evolves Neuroph networks with a genetic algorithm.
  * Each network plays one game. The score is bricks broken times 100, plus
- * paddle hits times 10, plus 500 each time it breaks the brick it was told
- * to hit. A higher score is a better player. Every network in a round plays
- * the same new game, and the next round is a different game, so a player
- * cannot win by memorizing one opening. The best few are copied and play
- * that next game too. The others are built from several strong players,
- * not from the single winner
+ * paddle hits times 10, plus a bonus that grows when paddle hits in a
+ * row each break the brick it was told to hit.
+ * A higher score is a better player. Every network plays the same
+ * serve, so a higher score is a better player on that opening.
+ * The best few are copied unchanged, so the best score cannot fall. The
+ * others are built from several strong players, not from the single winner
  * alone. A small change to only that winner usually makes it miss the ball,
  * and then the round has nothing else to improve from. Two strong players
  * are picked, and a higher score is more likely to be picked. Their lists
@@ -56,20 +56,14 @@ public final class GeneticTrainer {
     /** Highest absolute value a number may have, so the numbers cannot grow without limit. */
     private static final double WEIGHT_LIMIT = 12;
     /**
-     * The game played in round 1. Round 2 plays the next game, and so on.
-     * The serve and the wall both come from that game. The whole round
-     * shares it, so a higher score is a better player on that game.
+     * The serve every network plays, in every round. One opening means the
+     * scores can be compared from round to round. A new serve each round
+     * would move the best score up and down with the opening.
      */
     private static final long GAME_SEED = 1;
-    /**
-     * How many different games a player must have finished before its
-     * average can be the one saved for the window. One lucky game is not
-     * enough.
-     */
-    private static final int LASTING_GAMES = 3;
 
     private final PlayScorer scorer = new PlayScorer();
-    /** Fixed seed for breeding, so this training run can be repeated. */
+    /** Same fixed seed as the serve, so this training run can be repeated. */
     private final Random random = new Random(GAME_SEED);
 
     public static void main(String[] args) {
@@ -93,76 +87,33 @@ public final class GeneticTrainer {
     }
 
     /**
-     * Plays one game with every network. The whole round shares that game,
-     * and the next round plays the next one. Prints this round's highest
-     * score and the average, then builds the next round. The saved network
-     * is the player with the best average over the games it has played.
+     * Plays one game with every network, on the same serve every round.
+     * Prints the highest score and the average, then builds the next round.
+     * The first network after sorting is the best: the sort puts the highest
+     * score first, and a tie keeps the network that was already ahead.
+     * The best score does not fall, because that network is copied unchanged
+     * and plays the same serve again. Returns the leader of the last round.
      * Tests call this with a small population.
      */
     NeuralNetwork<?> evolve(int generations, int population, long gameSeed) {
         List<Candidate> current = newPopulation(population);
-        NeuralNetwork<?> lasting = current.get(0).network;
-        double lastingMean = 0;
+        Candidate best = current.get(0);
         for (int generation = 1; generation <= generations; generation++) {
-            long roundSeed = gameSeed + generation - 1;
             for (Candidate candidate : current) {
-                double score = scorer.play(candidate.network, roundSeed);
-                candidate.fitness = score;
-                candidate.scoreSum += score;
-                candidate.gamesPlayed++;
+                candidate.fitness = scorer.play(candidate.network, gameSeed);
             }
             current.sort(Comparator.comparingDouble(Candidate::getFitness).reversed());
-            double remembered = remember(current);
-            if (remembered > lastingMean) {
-                lastingMean = remembered;
-                lasting = copyOf(currentBestAverage(current));
-            }
+            best = current.get(0);
             System.out.printf(
-                    "Generation %d game %d best %.0f average %.0f lasting %.0f%n",
+                    "Generation %d best %.0f average %.0f%n",
                     generation,
-                    roundSeed,
-                    current.get(0).fitness,
-                    average(current),
-                    lastingMean);
+                    best.fitness,
+                    average(current));
             if (generation < generations) {
                 current = breedNext(current);
             }
         }
-        return lasting;
-    }
-
-    /**
-     * Highest average among players who have finished at least
-     * {@link #LASTING_GAMES} games. Returns 0 when nobody has yet.
-     */
-    private double remember(List<Candidate> ranked) {
-        Candidate best = currentBestAverage(ranked);
-        if (best == null) {
-            return 0;
-        }
-        return best.mean();
-    }
-
-    /** The player with the best average and enough games, or null. */
-    private Candidate currentBestAverage(List<Candidate> ranked) {
-        Candidate best = null;
-        for (Candidate candidate : ranked) {
-            if (candidate.gamesPlayed < LASTING_GAMES) {
-                continue;
-            }
-            if (best == null || candidate.mean() > best.mean()) {
-                best = candidate;
-            }
-        }
-        return best;
-    }
-
-    /** A separate network with the same numbers, so later breeding cannot change it. */
-    private static NeuralNetwork<?> copyOf(Candidate candidate) {
-        NeuralNetwork<?> copy = new MultiLayerPerceptron(
-                TransferFunctionType.TANH, PlayScorer.INPUTS, HIDDEN, OUTPUTS);
-        copy.setWeights(candidate.weights.clone());
-        return copy;
+        return best.network;
     }
 
     /**
@@ -198,7 +149,7 @@ public final class GeneticTrainer {
             genes.add(candidate.weights.clone());
         }
         List<Candidate> next = new ArrayList<>();
-        // Keep this best group exactly, so they play the next game too.
+        // Keep this best group exactly, so the best score cannot fall.
         for (int index = 0; index < eliteCount; index++) {
             next.add(ranked.get(index));
         }
@@ -219,9 +170,6 @@ public final class GeneticTrainer {
             mutate(child);
             slot.network.setWeights(child);
             slot.weights = child;
-            // This slot is a new player. Its old games do not count.
-            slot.scoreSum = 0;
-            slot.gamesPlayed = 0;
             next.add(slot);
         }
         return next;
@@ -313,17 +261,12 @@ public final class GeneticTrainer {
         return weights;
     }
 
-    /** One network, the numbers that define it, and the games it has played. */
+    /** One network, the numbers that define it, and its latest game score. */
     private static final class Candidate {
 
         private final NeuralNetwork<?> network;
         private double[] weights;
-        /** Score of the game just played. Breeding uses this. */
         private double fitness;
-        /** Total of every game this player has finished. */
-        private double scoreSum;
-        /** How many games are included in {@link #scoreSum}. */
-        private int gamesPlayed;
 
         private Candidate(NeuralNetwork<?> network) {
             this.network = network;
@@ -331,14 +274,6 @@ public final class GeneticTrainer {
 
         private double getFitness() {
             return fitness;
-        }
-
-        /** Average score over the games this player has finished. */
-        private double mean() {
-            if (gamesPlayed == 0) {
-                return 0;
-            }
-            return scoreSum / gamesPlayed;
         }
     }
 }

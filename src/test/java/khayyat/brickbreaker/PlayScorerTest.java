@@ -21,7 +21,32 @@ class PlayScorerTest {
     @Test
     void aimedBrickAddsFiveHundred() {
         // Two bricks are 200, three paddle hits are 30, and one aimed hit is 500.
-        assertEquals(730, PlayScorer.score(2, 3, 1), 0.001);
+        assertEquals(730, PlayScorer.score(2, 3, 500), 0.001);
+    }
+
+    @Test
+    void successiveTargetHitsPayMore() {
+        PlayScorer.TargetStreak streak = new PlayScorer.TargetStreak();
+        streak.record(true, 0);
+        // The ball returns, and the next paddle hit also breaks the aimed brick.
+        streak.record(false, 1);
+        streak.record(true, 0);
+
+        // 500 for the first, then 1000 for the next.
+        assertEquals(1500, streak.bonus());
+    }
+
+    @Test
+    void missedPaddleHitStartsTheTargetCountOver() {
+        PlayScorer.TargetStreak streak = new PlayScorer.TargetStreak();
+        streak.record(true, 0);
+        streak.record(false, 1);
+        // This paddle hit comes back without the aimed brick.
+        streak.record(false, 1);
+        streak.record(true, 0);
+
+        // The last aimed hit starts a new row, so it is 500 again, not 1000.
+        assertEquals(1000, streak.bonus());
     }
 
     @Test

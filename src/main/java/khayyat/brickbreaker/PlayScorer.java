@@ -5,7 +5,9 @@ import org.neuroph.core.NeuralNetwork;
 /**
  * Plays one headless game with a Neuroph network and returns its score.
  * The score is bricks broken times 100, plus paddle hits times 10, plus
- * 500 each time the ball breaks the brick the network was told to hit.
+ * a growing bonus when paddle hits in a row each break the aimed brick.
+ * The first of those hits is 500, the next is 1000, then 1500, and so on.
+ * A paddle hit that misses that brick starts the count over.
  * A higher score is a better player.
  * The game stops after five paddle hits in a row that break no brick,
  * when all lives are gone, or after {@link #FRAME_LIMIT} frames.
@@ -17,7 +19,11 @@ public final class PlayScorer {
     static final int EMPTY_PADDLE_LIMIT = 5;
     static final int BRICK_REWARD = 100;
     static final int PADDLE_REWARD = 10;
-    /** Extra points when the ball breaks the brick the network was aiming at. */
+    /**
+     * Points for the first paddle hit in a row that breaks the aimed brick.
+     * The next such hit is worth twice this, the one after that three times,
+     * and so on.
+     */
     static final int TARGET_REWARD = 500;
     /**
      * A game normally ends when all lives are gone, or after five paddle
@@ -57,7 +63,7 @@ public final class PlayScorer {
         GameWorld world = new GameWorld(seed);
         Rally rally = new Rally();
         Aim aim = new Aim();
-        int targetHits = 0;
+        TargetStreak targets = new TargetStreak();
         for (int frame = 0; frame < FRAME_LIMIT; frame++) {
             if (world.phase() != GamePhase.PLAYING) {
                 break;
@@ -69,30 +75,31 @@ public final class PlayScorer {
             final int lives = world.lives();
             final Brick target = aim.brick();
             world.step();
-            // The aimed brick broke on this frame. The usual 100 is already
-            // inside the brick count. This adds the extra 500.
-            if (target != null && target.isBroken()) {
-                targetHits++;
-            }
-            rally.record(world.bricksBroken() - bricks, world.paddleHits() - paddles);
+            int newBricks = world.bricksBroken() - bricks;
+            int newPaddles = world.paddleHits() - paddles;
+            // The usual 100 for this brick is already inside the brick count.
+            targets.record(target != null && target.isBroken(), newPaddles);
+            rally.record(newBricks, newPaddles);
             if (world.lives() < lives) {
                 rally.reset();
+                targets.reset();
             }
             if (rally.isOver()) {
                 break;
             }
         }
-        return score(world.bricksBroken(), world.paddleHits(), targetHits);
+        return score(world.bricksBroken(), world.paddleHits(), targets.bonus());
     }
 
     /**
      * Bricks are worth 100 each. Paddle hits are worth 10 each.
-     * Each aimed brick that broke is worth another 500.
+     * {@code targetBonus} is the extra for aimed bricks, already counted
+     * so that a longer run of them is worth more.
      */
-    static double score(int bricks, int paddleHits, int targetHits) {
+    static double score(int bricks, int paddleHits, int targetBonus) {
         return bricks * (double) BRICK_REWARD
                 + paddleHits * (double) PADDLE_REWARD
-                + targetHits * (double) TARGET_REWARD;
+                + targetBonus;
     }
 
     /**
@@ -191,6 +198,53 @@ public final class PlayScorer {
         /** A new serve starts the empty-hit count over. */
         void reset() {
             emptyStreak = 0;
+        }
+    }
+
+    /**
+     * Extra points for a run of paddle hits that each break the aimed brick.
+     * The first is {@link #TARGET_REWARD}, and each one after it is worth 500
+     * more. One hit counts once, even if that flight breaks the target and
+     * then another brick. A hit that comes back without the aimed brick
+     * starts the count over. A lost life does too.
+     */
+    static final class TargetStreak {
+
+        /** How many paddle hits in a row have broken the aimed brick. */
+        private int row;
+        /** Total extra points earned, including rows that already finished. */
+        private int bonus;
+        /** The shot now in the air has already been paid for. */
+        private boolean flightScored;
+
+        /**
+         * {@code hitTarget} means the aimed brick broke on this frame.
+         * {@code newPaddles} is how many times the paddle was hit.
+         */
+        void record(boolean hitTarget, int newPaddles) {
+            for (int hit = 0; hit < newPaddles; hit++) {
+                // This bounce ends the previous shot. No aimed brick means a miss.
+                if (!flightScored) {
+                    row = 0;
+                }
+                flightScored = false;
+            }
+            if (hitTarget && !flightScored) {
+                row++;
+                bonus += TARGET_REWARD * row;
+                flightScored = true;
+            }
+        }
+
+        /** Points earned so far. */
+        int bonus() {
+            return bonus;
+        }
+
+        /** A new serve starts the row over. Points already earned stay. */
+        void reset() {
+            row = 0;
+            flightScored = false;
         }
     }
 
