@@ -5,9 +5,9 @@ import org.neuroph.core.NeuralNetwork;
 /**
  * Plays one headless game with a Neuroph network and returns its score.
  * The score is bricks broken times 100, plus paddle hits times 10, plus
- * a growing bonus when paddle hits in a row each break the aimed brick.
- * The first of those hits is 500, the next is 1000, then 1500, and so on.
- * A paddle hit that misses that brick starts the count over.
+ * a growing bonus once four paddle hits in a row have each broken the
+ * aimed brick. That fourth hit is 500, the next is 1000, then 1500, and
+ * so on. The first three pay nothing extra. A miss starts the count over.
  * A higher score is a better player.
  * The game stops after five paddle hits in a row that break no brick,
  * when all lives are gone, or after {@link #FRAME_LIMIT} frames.
@@ -20,11 +20,13 @@ public final class PlayScorer {
     static final int BRICK_REWARD = 100;
     static final int PADDLE_REWARD = 10;
     /**
-     * Points for the first paddle hit in a row that breaks the aimed brick.
+     * Points for the fourth paddle hit in a row that breaks the aimed brick.
      * The next such hit is worth twice this, the one after that three times,
-     * and so on.
+     * and so on. The first three hits in the row pay nothing extra.
      */
     static final int TARGET_REWARD = 500;
+    /** How many aimed hits in a row are required before {@link #TARGET_REWARD} is paid. */
+    static final int TARGET_BONUS_AFTER = 4;
     /**
      * A game normally ends when all lives are gone, or after five paddle
      * hits in a row that break no brick. This limit is only a backstop, so
@@ -203,10 +205,11 @@ public final class PlayScorer {
 
     /**
      * Extra points for a run of paddle hits that each break the aimed brick.
-     * The first is {@link #TARGET_REWARD}, and each one after it is worth 500
-     * more. One hit counts once, even if that flight breaks the target and
-     * then another brick. A hit that comes back without the aimed brick
-     * starts the count over. A lost life does too.
+     * Nothing extra is paid until {@link #TARGET_BONUS_AFTER} in a row. That
+     * hit is {@link #TARGET_REWARD}, and each one after it is worth 500 more.
+     * One hit counts once, even if that flight breaks the target and then
+     * another brick. A hit that comes back without the aimed brick starts
+     * the count over. A lost life does too.
      */
     static final class TargetStreak {
 
@@ -231,7 +234,9 @@ public final class PlayScorer {
             }
             if (hitTarget && !flightScored) {
                 row++;
-                bonus += TARGET_REWARD * row;
+                if (row >= TARGET_BONUS_AFTER) {
+                    bonus += TARGET_REWARD * (row - TARGET_BONUS_AFTER + 1);
+                }
                 flightScored = true;
             }
         }

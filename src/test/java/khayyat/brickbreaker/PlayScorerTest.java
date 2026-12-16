@@ -25,28 +25,44 @@ class PlayScorerTest {
     }
 
     @Test
-    void successiveTargetHitsPayMore() {
+    void bonusStartsAfterFourAimedHits() {
         PlayScorer.TargetStreak streak = new PlayScorer.TargetStreak();
-        streak.record(true, 0);
-        // The ball returns, and the next paddle hit also breaks the aimed brick.
+        for (int hit = 0; hit < 3; hit++) {
+            if (hit > 0) {
+                streak.record(false, 1);
+            }
+            streak.record(true, 0);
+        }
+        assertEquals(0, streak.bonus());
+
         streak.record(false, 1);
         streak.record(true, 0);
+        // The fourth aimed hit in a row is the first one that pays 500.
+        assertEquals(500, streak.bonus());
 
-        // 500 for the first, then 1000 for the next.
+        streak.record(false, 1);
+        streak.record(true, 0);
+        // The fifth pays 1000 more.
         assertEquals(1500, streak.bonus());
     }
 
     @Test
     void missedPaddleHitStartsTheTargetCountOver() {
         PlayScorer.TargetStreak streak = new PlayScorer.TargetStreak();
-        streak.record(true, 0);
-        streak.record(false, 1);
+        for (int hit = 0; hit < 4; hit++) {
+            if (hit > 0) {
+                streak.record(false, 1);
+            }
+            streak.record(true, 0);
+        }
+        assertEquals(500, streak.bonus());
+
         // This paddle hit comes back without the aimed brick.
+        streak.record(false, 1);
         streak.record(false, 1);
         streak.record(true, 0);
 
-        // The last aimed hit starts a new row, so it is 500 again, not 1000.
-        assertEquals(1000, streak.bonus());
+        assertEquals(500, streak.bonus());
     }
 
     @Test
