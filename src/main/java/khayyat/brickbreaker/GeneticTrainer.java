@@ -11,13 +11,16 @@ import org.neuroph.util.TransferFunctionType;
 
 /**
  * Evolves Neuroph networks with a genetic algorithm.
- * Each network plays one game. The score is bricks broken times 100, plus
- * paddle hits times 10, plus 500 each time it breaks the brick it was told
- * to hit. A higher score is a better player. Every network plays the same
- * serve, so a higher score is a better player on that opening.
- * The best few are copied unchanged, so the best score cannot fall. The
- * others are built from several strong players, not from the single winner
- * alone. A small change to only that winner usually makes it miss the ball,
+ * Each network plays several games. The score is bricks broken times 100,
+ * plus paddle hits times 10, plus a bonus that grows when paddle hits in a
+ * row each break the brick it was told to hit.
+ * A higher total is a better player. Every network in a round plays the
+ * same games. The first rounds repeat that set, so the players can learn
+ * to keep the ball alive. Later rounds drop the oldest game and add one
+ * new one, so a player still has to handle a new wall.
+ * The best few are copied and play the next round too. The others are
+ * built from several strong players, not from the single winner alone.
+ * A small change to only that winner usually makes it miss the ball,
  * and then the round has nothing else to improve from. Two strong players
  * are picked, and a higher score is more likely to be picked. Their lists
  * of numbers are split between two neurons and joined. Then a few numbers
@@ -28,7 +31,12 @@ import org.neuroph.util.TransferFunctionType;
 public final class GeneticTrainer {
 
     /** How many rounds of scoring and breeding to run. */
-    static final int GENERATIONS = 30;
+    static final int GENERATIONS = 40;
+    /**
+     * Rounds that repeat the first set of games. The paddle skill needs
+     * those repeats. Later rounds replace one game at a time.
+     */
+    private static final int STEADY_ROUNDS = 15;
     /** How many networks compete in each round. */
     static final int POPULATION = 1000;
     /** Neurons between the inputs and the three move outputs. */
@@ -55,9 +63,18 @@ public final class GeneticTrainer {
     /** Highest absolute value a number may have, so the numbers cannot grow without limit. */
     private static final double WEIGHT_LIMIT = 12;
     /**
-     * The serve every network plays, in every round. One opening means the
-     * scores can be compared from round to round. A new serve each round
-     * would move the best score up and down with the opening.
+     * How many games every network plays in one round. The whole round
+     * shares them. The next round drops the oldest and adds one new game.
+     */
+    private static final int GAMES_PER_ROUND = 4;
+    /**
+     * Fresh games used only to choose which of the last round's best
+     * players is saved. They are not used while breeding.
+     */
+    private static final int FRESH_GAMES = 8;
+    /**
+     * First game of round 1. Later rounds continue from there, so this
+     * training run can be repeated.
      */
     private static final long GAME_SEED = 1;
 
@@ -86,33 +103,66 @@ public final class GeneticTrainer {
     }
 
     /**
-     * Plays one game with every network, on the same serve every round.
-     * Prints the highest score and the average, then builds the next round.
-     * The first network after sorting is the best: the sort puts the highest
-     * score first, and a tie keeps the network that was already ahead.
-     * The best score does not fall, because that network is copied unchanged
-     * and plays the same serve again. Returns the leader of the last round.
+     * Plays this round's games with every network. After the steady rounds,
+     * each new round replaces the oldest game with one new game. Prints
+     * the highest total and the average, then builds the next round.
+     * Returns the last round's best player, unless another of that round's
+     * leaders does better on a fresh set of games.
      * Tests call this with a small population.
      */
     NeuralNetwork<?> evolve(int generations, int population, long gameSeed) {
         List<Candidate> current = newPopulation(population);
-        Candidate best = current.get(0);
         for (int generation = 1; generation <= generations; generation++) {
+            long firstSeed = gameSeed;
+            if (generation > STEADY_ROUNDS) {
+                firstSeed = gameSeed + generation - STEADY_ROUNDS;
+            }
             for (Candidate candidate : current) {
-                candidate.fitness = scorer.play(candidate.network, gameSeed);
+                candidate.fitness = playGames(candidate.network, firstSeed, GAMES_PER_ROUND);
             }
             current.sort(Comparator.comparingDouble(Candidate::getFitness).reversed());
-            best = current.get(0);
             System.out.printf(
-                    "Generation %d best %.0f average %.0f%n",
+                    "Generation %d games %d-%d best %.0f average %.0f%n",
                     generation,
-                    best.fitness,
+                    firstSeed,
+                    firstSeed + GAMES_PER_ROUND - 1,
+                    current.get(0).fitness,
                     average(current));
             if (generation < generations) {
                 current = breedNext(current);
             }
         }
-        return best.network;
+        long shifted = Math.max(0, generations - STEADY_ROUNDS);
+        long freshSeed = gameSeed + shifted + GAMES_PER_ROUND;
+        return bestOnFreshGames(current, freshSeed);
+    }
+
+    /** Total score of {@code games} games, starting at {@code firstSeed}. */
+    private double playGames(NeuralNetwork<?> network, long firstSeed, int games) {
+        double total = 0;
+        for (int game = 0; game < games; game++) {
+            total += scorer.play(network, firstSeed + game);
+        }
+        return total;
+    }
+
+    /**
+     * Among the leaders of the last round, the one with the highest total
+     * on games none of them were bred on.
+     */
+    private NeuralNetwork<?> bestOnFreshGames(List<Candidate> ranked, long freshSeed) {
+        int leaders = Math.max(1, ranked.size() / ELITE_PART);
+        Candidate chosen = ranked.get(0);
+        double best = playGames(chosen.network, freshSeed, FRESH_GAMES);
+        for (int index = 1; index < leaders; index++) {
+            double total = playGames(ranked.get(index).network, freshSeed, FRESH_GAMES);
+            if (total > best) {
+                best = total;
+                chosen = ranked.get(index);
+            }
+        }
+        System.out.printf("Saved player fresh total %.0f%n", best);
+        return chosen.network;
     }
 
     /**
@@ -148,7 +198,7 @@ public final class GeneticTrainer {
             genes.add(candidate.weights.clone());
         }
         List<Candidate> next = new ArrayList<>();
-        // Keep this best group exactly, so the best score cannot fall.
+        // Keep this best group exactly, so they play the next round's games too.
         for (int index = 0; index < eliteCount; index++) {
             next.add(ranked.get(index));
         }
