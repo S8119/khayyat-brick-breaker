@@ -37,15 +37,15 @@ public final class PlayScorer {
     private static final int FRAME_LIMIT = 16000;
 
     /**
-     * How many numbers the network sees each frame: ball x, ball y, paddle x,
-     * paddle y, vx, vy, then the aimed brick's x and y.
+     * How many numbers the network sees each frame: paddle x, ball x, and
+     * the angle from the paddle up to the aimed brick.
      */
-    static final int INPUTS = 8;
+    static final int INPUTS = 3;
 
     /**
      * Those numbers, reused every frame instead of allocating a new array.
-     * Positions are fractions of the court. Speeds are fractions of the
-     * ball's top speed.
+     * Positions are fractions of the court. The angle is a fraction of a
+     * right angle: 0 is straight up, and positive is to the right.
      */
     private final double[] sight = new double[INPUTS];
     /**
@@ -148,27 +148,32 @@ public final class PlayScorer {
     }
 
     /**
-     * Writes the ball, the paddle, and the aimed brick into {@link #sight}.
-     * Positions are fractions of the court. Speeds are fractions of top speed.
+     * Writes the paddle, the ball, and the angle up to the aimed brick
+     * into {@link #sight}.
      */
     private void fillSight(GameWorld world, Aim aim) {
         Ball ball = world.ball();
         Paddle paddle = world.paddle();
         final Brick target = aim.update(world);
-        sight[0] = ball.centerHorizontal() / Board.WIDTH;
-        sight[1] = ball.centerVertical() / Board.HEIGHT;
-        sight[2] = paddle.centerHorizontal() / Board.WIDTH;
-        sight[3] = (paddle.top() + paddle.height() / 2.0) / Board.HEIGHT;
-        sight[4] = ball.horizontalSpeed() / GameWorld.MAX_BALL_SPEED;
-        sight[5] = ball.verticalSpeed() / GameWorld.MAX_BALL_SPEED;
-        // No brick left means the wall just cleared. The next serve has one.
+        double paddleX = paddle.centerHorizontal();
+        double paddleY = paddle.top() + paddle.height() / 2.0;
+        sight[0] = paddleX / Board.WIDTH;
+        sight[1] = ball.centerHorizontal() / Board.WIDTH;
+        sight[2] = angleToTarget(paddleX, paddleY, target);
+    }
+
+    /**
+     * Angle from the paddle up to the brick, divided by a right angle.
+     * Zero means the brick is straight above the paddle. Positive means
+     * the brick is to the right. No brick means zero.
+     */
+    static double angleToTarget(double paddleX, double paddleY, Brick target) {
         if (target == null) {
-            sight[6] = 0;
-            sight[7] = 0;
-        } else {
-            sight[6] = target.centerHorizontal() / Board.WIDTH;
-            sight[7] = target.centerVertical() / Board.HEIGHT;
+            return 0;
         }
+        double across = target.centerHorizontal() - paddleX;
+        double up = paddleY - target.centerVertical();
+        return Math.atan2(across, up) / (Math.PI / 2);
     }
 
     /**
