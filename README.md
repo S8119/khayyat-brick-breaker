@@ -2,7 +2,7 @@
 
 A brick breaker game played by a neural network built with Neuroph.
 The network is trained with a genetic algorithm. Each network plays one game, and a higher score is a better player. The next round is bred from the stronger players.
-The score is bricks broken times 100, plus paddle hits times 10. A bonus starts once four paddle hits in a row have each broken the brick the network was aiming at. That fourth hit is 500, the next is 1000, then 1500, and so on. A paddle hit that misses that brick starts the count over.
+The score is bricks broken times 100, plus paddle hits times 10, plus 500 when a paddle hit breaks the brick the network was aiming at. The next paddle hit in a row that does the same is 1000, then 1500, and so on. A paddle hit that misses that brick starts the count over.
 
 ### Training
 

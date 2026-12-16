@@ -12,8 +12,8 @@ import org.neuroph.util.TransferFunctionType;
 /**
  * Evolves Neuroph networks with a genetic algorithm.
  * Each network plays several games. The score is bricks broken times 100,
- * plus paddle hits times 10, plus a bonus once four paddle hits in a row
- * have each broken the brick it was told to hit.
+ * plus paddle hits times 10, plus a bonus that grows when paddle hits in a
+ * row each break the brick it was told to hit.
  * A higher total is a better player. Every network in a round plays the
  * same games. The first rounds repeat that set, so the players can learn
  * to keep the ball alive. Later rounds drop the oldest game and add one

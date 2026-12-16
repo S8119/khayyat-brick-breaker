@@ -1,13 +1,16 @@
 package khayyat.brickbreaker;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
 import org.neuroph.core.NeuralNetwork;
 
 /**
  * Plays one headless game with a Neuroph network and returns its score.
  * The score is bricks broken times 100, plus paddle hits times 10, plus
- * a growing bonus once four paddle hits in a row have each broken the
- * aimed brick. That fourth hit is 500, the next is 1000, then 1500, and
- * so on. The first three pay nothing extra. A miss starts the count over.
+ * a growing bonus when paddle hits in a row each break the aimed brick.
+ * The first of those hits is 500, the next is 1000, then 1500, and so on.
+ * A paddle hit that misses that brick starts the count over.
  * A higher score is a better player.
  * The game stops after five paddle hits in a row that break no brick,
  * when all lives are gone, or after {@link #FRAME_LIMIT} frames.
@@ -20,13 +23,11 @@ public final class PlayScorer {
     static final int BRICK_REWARD = 100;
     static final int PADDLE_REWARD = 10;
     /**
-     * Points for the fourth paddle hit in a row that breaks the aimed brick.
+     * Points for the first paddle hit in a row that breaks the aimed brick.
      * The next such hit is worth twice this, the one after that three times,
-     * and so on. The first three hits in the row pay nothing extra.
+     * and so on.
      */
     static final int TARGET_REWARD = 500;
-    /** How many aimed hits in a row are required before {@link #TARGET_REWARD} is paid. */
-    static final int TARGET_BONUS_AFTER = 4;
     /**
      * A game normally ends when all lives are gone, or after five paddle
      * hits in a row that break no brick. This limit is only a backstop, so
@@ -205,8 +206,7 @@ public final class PlayScorer {
 
     /**
      * Extra points for a run of paddle hits that each break the aimed brick.
-     * Nothing extra is paid until {@link #TARGET_BONUS_AFTER} in a row. That
-     * hit is {@link #TARGET_REWARD}, and each one after it is worth 500 more.
+     * The first is {@link #TARGET_REWARD}, and each one after it is worth 500 more.
      * One hit counts once, even if that flight breaks the target and then
      * another brick. A hit that comes back without the aimed brick starts
      * the count over. A lost life does too.
@@ -234,9 +234,7 @@ public final class PlayScorer {
             }
             if (hitTarget && !flightScored) {
                 row++;
-                if (row >= TARGET_BONUS_AFTER) {
-                    bonus += TARGET_REWARD * (row - TARGET_BONUS_AFTER + 1);
-                }
+                bonus += TARGET_REWARD * row;
                 flightScored = true;
             }
         }
@@ -256,26 +254,28 @@ public final class PlayScorer {
     /**
      * The one brick the network is trying to hit.
      * It stays until that brick breaks, or until a new game replaces the wall.
-     * A fresh choice is the unbroken brick closest to the ball. At a serve the
-     * ball sits on the paddle, so the first brick is a low one near the launch.
-     * After a hit the ball is beside the brick it broke, so the next choice is
-     * a neighbor. That same brick stays while the ball falls, which is when
-     * the paddle can still send the ball there.
+     * A fresh choice is a random brick on the lowest row that still has one.
+     * The same wall repeats the same choices, so a training game can be replayed.
      */
     static final class Aim {
 
         /** The brick currently being aimed at. Null before the first look. */
         private Brick target;
+        /** Draws the next brick. Seeded from the wall so the same wall repeats. */
+        private Random random;
 
         /**
          * Keeps the current brick when it is still standing in this wall.
-         * Otherwise picks the unbroken brick closest to the ball.
+         * Otherwise picks a random brick from the lowest row that still has one.
          */
         Brick update(GameWorld world) {
             if (target != null && !target.isBroken() && world.bricks().contains(target)) {
                 return target;
             }
-            target = closestToBall(world);
+            if (random == null) {
+                random = new Random(wallSeed(world));
+            }
+            target = fromBottomRow(world);
             return target;
         }
 
@@ -284,25 +284,34 @@ public final class PlayScorer {
             return target;
         }
 
-        private static Brick closestToBall(GameWorld world) {
-            Ball ball = world.ball();
-            Brick best = null;
-            double bestDistance = 0;
+        /** One unbroken brick on the lowest row that still has a brick, or null. */
+        private Brick fromBottomRow(GameWorld world) {
+            int bottom = -1;
             for (Brick brick : world.bricks()) {
-                if (brick.isBroken()) {
-                    continue;
-                }
-                double across = brick.centerHorizontal() - ball.centerHorizontal();
-                double down = brick.centerVertical() - ball.centerVertical();
-                // Squared distance. A closer brick has the smaller square,
-                // so the square root would not change the choice.
-                double distance = across * across + down * down;
-                if (best == null || distance < bestDistance) {
-                    best = brick;
-                    bestDistance = distance;
+                if (!brick.isBroken() && brick.row() > bottom) {
+                    bottom = brick.row();
                 }
             }
-            return best;
+            List<Brick> row = new ArrayList<>();
+            for (Brick brick : world.bricks()) {
+                if (!brick.isBroken() && brick.row() == bottom) {
+                    row.add(brick);
+                }
+            }
+            if (row.isEmpty()) {
+                return null;
+            }
+            return row.get(random.nextInt(row.size()));
+        }
+
+        /** A number from the brick positions, so the same wall starts the same way. */
+        private static long wallSeed(GameWorld world) {
+            long seed = 0;
+            for (Brick brick : world.bricks()) {
+                seed = seed * 31 + brick.left();
+                seed = seed * 31 + brick.top();
+            }
+            return seed;
         }
     }
 }

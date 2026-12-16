@@ -2,10 +2,10 @@ package khayyat.brickbreaker;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
 import org.junit.jupiter.api.Test;
 import org.neuroph.core.NeuralNetwork;
 import org.neuroph.nnet.MultiLayerPerceptron;
@@ -25,36 +25,21 @@ class PlayScorerTest {
     }
 
     @Test
-    void bonusStartsAfterFourAimedHits() {
+    void successiveTargetHitsPayMore() {
         PlayScorer.TargetStreak streak = new PlayScorer.TargetStreak();
-        for (int hit = 0; hit < 3; hit++) {
-            if (hit > 0) {
-                streak.record(false, 1);
-            }
-            streak.record(true, 0);
-        }
-        assertEquals(0, streak.bonus());
-
+        streak.record(true, 0);
+        // The ball returns, and the next paddle hit also breaks the aimed brick.
         streak.record(false, 1);
         streak.record(true, 0);
-        // The fourth aimed hit in a row is the first one that pays 500.
-        assertEquals(500, streak.bonus());
 
-        streak.record(false, 1);
-        streak.record(true, 0);
-        // The fifth pays 1000 more.
+        // 500 for the first, then 1000 for the next.
         assertEquals(1500, streak.bonus());
     }
 
     @Test
     void missedPaddleHitStartsTheTargetCountOver() {
         PlayScorer.TargetStreak streak = new PlayScorer.TargetStreak();
-        for (int hit = 0; hit < 4; hit++) {
-            if (hit > 0) {
-                streak.record(false, 1);
-            }
-            streak.record(true, 0);
-        }
+        streak.record(true, 0);
         assertEquals(500, streak.bonus());
 
         // This paddle hit comes back without the aimed brick.
@@ -62,22 +47,19 @@ class PlayScorerTest {
         streak.record(false, 1);
         streak.record(true, 0);
 
-        assertEquals(500, streak.bonus());
+        // The new aimed hit starts a row again, so it adds 500, not 1000.
+        assertEquals(1000, streak.bonus());
     }
 
     @Test
-    void targetIsTheClosestBrickAndStaysUntilItBreaks() {
+    void targetIsOnTheLowestRowAndStaysUntilItBreaks() {
         GameWorld world = new GameWorld(1);
         PlayScorer.Aim aim = new PlayScorer.Aim();
         Brick first = aim.update(world);
         assertNotNull(first);
-        Ball ball = world.ball();
-        double chosen = distanceTo(first, ball);
-        for (Brick brick : world.bricks()) {
-            if (!brick.isBroken()) {
-                assertTrue(distanceTo(brick, ball) + 0.001 >= chosen);
-            }
-        }
+        assertEquals(lowestRow(world), first.row());
+        // The same wall picks the same brick again.
+        assertEquals(first, new PlayScorer.Aim().update(world));
         // Looking again, before that brick breaks, keeps the same target.
         assertEquals(first, aim.update(world));
 
@@ -87,10 +69,17 @@ class PlayScorerTest {
         // A different brick breaking leaves the target where it is.
         assertEquals(first, aim.update(world));
 
-        first.destroy();
+        int cleared = first.row();
+        for (Brick brick : new ArrayList<>(world.bricks())) {
+            if (!brick.isBroken() && brick.row() == cleared) {
+                brick.destroy();
+            }
+        }
         Brick second = aim.update(world);
-        assertNotEquals(first, second);
+        assertNotNull(second);
         assertFalse(second.isBroken());
+        assertTrue(second.row() < cleared);
+        assertEquals(lowestRow(world), second.row());
     }
 
     @Test
@@ -167,15 +156,15 @@ class PlayScorerTest {
         assertTrue(fitness >= 0);
     }
 
-    /**
-     * Squared distance from the ball to the brick's center.
-     * The square root is the usual distance. Leaving it off keeps the same
-     * closer-brick ordering the game uses.
-     */
-    private static double distanceTo(Brick brick, Ball ball) {
-        double across = brick.centerHorizontal() - ball.centerHorizontal();
-        double down = brick.centerVertical() - ball.centerVertical();
-        return across * across + down * down;
+    /** The lowest row that still has a brick. Row 0 is the top. */
+    private static int lowestRow(GameWorld world) {
+        int bottom = -1;
+        for (Brick brick : world.bricks()) {
+            if (!brick.isBroken() && brick.row() > bottom) {
+                bottom = brick.row();
+            }
+        }
+        return bottom;
     }
 
     private static Brick unbrokenBesides(GameWorld world, Brick skip) {
