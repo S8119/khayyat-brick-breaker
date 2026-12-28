@@ -24,7 +24,7 @@ Grok 4.7, in Cursor, helped write the game, the trainer, and this README.
 
 A clip of the trained network playing.
 
-https://github.com/user-attachments/assets/1b1db395-09ad-4247-9deb-90a7987663cf
+https://github.com/user-attachments/assets/0c2f24a8-d891-487f-88f9-c7fc459836b2
 
 #### Links
 
