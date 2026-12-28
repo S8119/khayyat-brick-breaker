@@ -83,6 +83,16 @@ class PlayScorerTest {
     }
 
     @Test
+    void angleIsZeroAboveThePaddleAndPositiveToTheRight() {
+        Brick above = new Brick(90, 100, 20, 10, 10, 0);
+        assertEquals(0, PlayScorer.angleToTarget(100, 400, above), 0.001);
+        assertEquals(0, PlayScorer.angleToTarget(100, 400, null), 0.001);
+
+        Brick right = new Brick(180, 100, 20, 10, 10, 0);
+        assertTrue(PlayScorer.angleToTarget(100, 400, right) > 0);
+    }
+
+    @Test
     void largestOutputChoosesTheMove() {
         assertEquals(-1, PlayScorer.direction(new double[] {0.9, 0.1, 0.2}));
         assertEquals(1, PlayScorer.direction(new double[] {0.1, 0.8, 0.2}));
